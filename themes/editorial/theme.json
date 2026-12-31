@@ -1,0 +1,66 @@
+{
+  "slug": "editorial",
+  "name": "Editorial",
+  "version": "1.0.0",
+  "description": "Warm, clean publishing theme implementing Milagu Contract v1.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "cms",
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "layouts": {
+    "base": "base.php",
+    "home": "home.php",
+    "page": "page.php",
+    "post": "post.php",
+    "archive": "archive.php",
+    "error": "error.php"
+  },
+  "menus": ["header"],
+  "tokens": {
+    "accentColor": { "type": "color", "label": "Accent Color", "default": "#b45309" },
+    "surfaceColor": { "type": "color", "label": "Page Background", "default": "#fafaf9" },
+    "inkColor": { "type": "color", "label": "Text Color", "default": "#1c1917" }
+  },
+  "blocks": {
+    "hero": {
+      "label": "Hero Banner",
+      "view": "blocks/hero.php",
+      "schema": {
+        "type": "object",
+        "required": ["heading", "subheading"],
+        "properties": {
+          "heading": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "subheading": { "type": "string", "maxLength": 240 },
+          "ctaLabel": { "type": "string", "maxLength": 60 },
+          "ctaUrl": { "type": "string", "maxLength": 255 }
+        }
+      }
+    },
+    "features": {
+      "label": "Feature Grid",
+      "view": "blocks/features.php",
+      "schema": {
+        "type": "object",
+        "required": ["title", "items"],
+        "properties": {
+          "title": { "type": "string" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["title", "body"],
+              "properties": {
+                "title": { "type": "string" },
+                "body": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "assets": {
+    "css": ["assets/theme.css"]
+  }
+}

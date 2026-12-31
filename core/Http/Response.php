@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Milagu\Core\Http;
+
+final class Response
+{
+    /** @param array<string, string> $headers */
+    public function __construct(
+        public readonly string $body,
+        public readonly int $status = 200,
+        public readonly array $headers = [],
+    ) {
+    }
+
+    /** @param array<string, string> $extraHeaders */
+    public static function html(string $html, int $status = 200, array $extraHeaders = []): self
+    {
+        return new self($html, $status, array_merge(
+            ['Content-Type' => 'text/html; charset=UTF-8'],
+            $extraHeaders
+        ));
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function json(array $data, int $status = 200): self
+    {
+        $encoded = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return new self($encoded !== false ? $encoded : '{}', $status, [
+            'Content-Type' => 'application/json; charset=UTF-8',
+        ]);
+    }
+
+    public static function text(string $text, int $status = 200): self
+    {
+        return new self($text, $status, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+        ]);
+    }
+
+    public static function redirect(string $location, int $status = 302): self
+    {
+        return new self('', $status, ['Location' => $location]);
+    }
+
+    public function send(): void
+    {
+        http_response_code($this->status);
+        $defaults = [
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'Referrer-Policy' => 'strict-origin-when-cross-origin',
+            'Content-Security-Policy' => "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'self'",
+        ];
+
+        foreach (array_merge($defaults, $this->headers) as $name => $value) {
+            header($name . ': ' . $value);
+        }
+
+        echo $this->body;
+    }
+}

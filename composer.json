@@ -1,0 +1,23 @@
+{
+  "name": "pphlx/milagu",
+  "description": "Modular, shared-hosting-first PHP web application platform — zero Node runtime, AOT themes, agent-first control plane.",
+  "type": "project",
+  "license": "MIT",
+  "require": {
+    "php": ">=8.3.0",
+    "ext-pdo": "*",
+    "ext-json": "*",
+    "ext-zip": "*",
+    "ext-mbstring": "*"
+  },
+  "autoload": {
+    "psr-4": {
+      "Milagu\\Core\\": "core/",
+      "Milagu\\Modules\\Cms\\": "modules/cms/"
+    }
+  },
+  "scripts": {
+    "manifest": "php tools/build-manifest.php 1.0.0",
+    "test": "php tests/smoke.php"
+  }
+}

@@ -1,0 +1,24 @@
+name: Milagu CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php-version: ['8.3', '8.4', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: pdo, pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, openssl, zip
+      - name: Lint PHP files
+        run: find core modules public themes tools tests -name '*.php' -exec php -l {} +
+      - name: Run smoke tests
+        run: php tests/smoke.php

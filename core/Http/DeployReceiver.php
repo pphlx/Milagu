@@ -1,0 +1,292 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Milagu\Core\Http;
+
+use Milagu\Core\Contract\ThemeLoader;
+use Milagu\Core\Support\AuditLog;
+use Milagu\Core\Support\PhpSecurityGate;
+use ZipArchive;
+
+/**
+ * Signed HTTPS deploy receiver (POST /_milagu/deploy).
+ * Works on any shared host with zero cPanel Git config, zero SSH keys, and zero exec().
+ */
+final class DeployReceiver
+{
+    public const MAX_CLOCK_SKEW_SECONDS = 300;
+
+    public function __construct(
+        private readonly string $releasesDir,
+        private readonly string $deploySecret,
+        private readonly int $keepReleases,
+        private readonly AuditLog $audit,
+        private readonly bool $allowPhpBackport = false,
+    ) {
+    }
+
+    public function handle(Request $request): Response
+    {
+        if ($this->deploySecret === '') {
+            return Response::json(['error' => 'Deploy secret is not configured.'], 503);
+        }
+
+        $signature = $request->header('X-Milagu-Signature-256');
+        $timestamp = $request->header('X-Milagu-Timestamp');
+        $nonce = $request->header('X-Milagu-Nonce');
+
+        if ($signature === '' || $timestamp === '' || $nonce === '' || !ctype_digit($timestamp)) {
+            return Response::json(['error' => 'Missing required deploy signature headers.'], 401);
+        }
+
+        if (abs(time() - (int) $timestamp) > self::MAX_CLOCK_SKEW_SECONDS) {
+            return Response::json(['error' => 'Deploy timestamp outside allowed window.'], 401);
+        }
+
+        $expectedHex = hash_hmac('sha256', $timestamp . '.' . $nonce . '.' . $request->rawBody, $this->deploySecret);
+        $providedHex = str_starts_with($signature, 'sha256=') ? substr($signature, 7) : $signature;
+        if (!hash_equals($expectedHex, $providedHex)) {
+            $this->audit->record('deploy', 'deploy.rejected', '', ['reason' => 'bad_signature', 'ip' => $request->ip]);
+            return Response::json(['error' => 'Invalid deploy signature.'], 401);
+        }
+
+        if (!$this->consumeNonce($nonce)) {
+            return Response::json(['error' => 'Replay detected (nonce already used).'], 409);
+        }
+
+        $phpCheck = PhpSecurityGate::evaluate(null, $this->allowPhpBackport);
+        if (!$phpCheck['ok']) {
+            return Response::json(['error' => $phpCheck['message']], 412);
+        }
+
+        $payload = json_decode($request->rawBody, true);
+        if (!is_array($payload)) {
+            return Response::json(['error' => 'Invalid JSON payload.'], 400);
+        }
+
+        $releaseId = (string) ($payload['releaseId'] ?? '');
+        $archiveB64 = (string) ($payload['archiveBase64'] ?? '');
+        $expectedSha = strtolower((string) ($payload['sha256'] ?? ''));
+        $commit = (string) ($payload['commit'] ?? '');
+
+        if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/', $releaseId) !== 1) {
+            return Response::json(['error' => 'Invalid releaseId format.'], 400);
+        }
+
+        $zipBytes = base64_decode($archiveB64, true);
+        if (!is_string($zipBytes) || $zipBytes === '') {
+            return Response::json(['error' => 'Invalid release archive payload.'], 400);
+        }
+
+        $actualSha = hash('sha256', $zipBytes);
+        if ($expectedSha === '' || !hash_equals($expectedSha, $actualSha)) {
+            return Response::json(['error' => 'Archive SHA-256 checksum mismatch.'], 422);
+        }
+
+        if (!class_exists(ZipArchive::class)) {
+            return Response::json(['error' => 'PHP zip extension is required for atomic deploys.'], 500);
+        }
+
+        if (!is_dir($this->releasesDir)) {
+            @mkdir($this->releasesDir, 0750, true);
+        }
+
+        $targetDir = rtrim($this->releasesDir, '\\/') . '/' . $releaseId;
+        if (is_dir($targetDir)) {
+            return Response::json(['error' => 'Release ID already exists.'], 409);
+        }
+
+        $tmpZip = rtrim($this->releasesDir, '\\/') . '/.tmp_' . bin2hex(random_bytes(8)) . '.zip';
+        file_put_contents($tmpZip, $zipBytes);
+
+        try {
+            $zip = new ZipArchive();
+            if ($zip->open($tmpZip) !== true) {
+                return Response::json(['error' => 'Failed to open release zip archive.'], 422);
+            }
+
+            if (!$this->extractSafely($zip, $targetDir)) {
+                $zip->close();
+                return Response::json(['error' => 'Archive failed path-traversal safety checks.'], 422);
+            }
+            $zip->close();
+
+            // Pre-flight validate any bundled theme.json files before swapping live pointer.
+            $themesDir = $targetDir . '/themes';
+            if (is_dir($themesDir)) {
+                foreach (scandir($themesDir) ?: [] as $entry) {
+                    if ($entry === '.' || $entry === '..') {
+                        continue;
+                    }
+                    $themePath = $themesDir . '/' . $entry;
+                    if (is_dir($themePath) && is_file($themePath . '/theme.json')) {
+                        $errors = ThemeLoader::validateManifestFile($themePath . '/theme.json');
+                        if ($errors !== []) {
+                            return Response::json([
+                                'error' => 'Pre-flight theme validation failed for ' . $entry,
+                                'details' => $errors,
+                            ], 422);
+                        }
+                    }
+                }
+            }
+
+            $this->writeAtomicPointer($releaseId);
+            $this->pruneOldReleases();
+
+            $this->audit->record('deploy', 'deploy.activated', $releaseId, [
+                'commit' => $commit,
+                'sha256' => $actualSha,
+            ]);
+
+            return Response::json([
+                'ok' => true,
+                'releaseId' => $releaseId,
+                'sha256' => $actualSha,
+            ]);
+        } finally {
+            @unlink($tmpZip);
+        }
+    }
+
+    public function rollback(string $releaseId, string $actor): bool
+    {
+        if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/', $releaseId) !== 1) {
+            return false;
+        }
+        $targetDir = rtrim($this->releasesDir, '\\/') . '/' . $releaseId;
+        if (!is_dir($targetDir)) {
+            return false;
+        }
+        $this->writeAtomicPointer($releaseId);
+        $this->audit->record($actor, 'deploy.rollback', $releaseId);
+        return true;
+    }
+
+    public function activeRelease(): ?string
+    {
+        $pointerFile = rtrim($this->releasesDir, '\\/') . '/active.php';
+        if (!is_file($pointerFile)) {
+            return null;
+        }
+        $val = include $pointerFile;
+        return is_string($val) && $val !== '' ? $val : null;
+    }
+
+    /** @return list<string> */
+    public function listReleases(): array
+    {
+        if (!is_dir($this->releasesDir)) {
+            return [];
+        }
+        $items = [];
+        foreach (scandir($this->releasesDir) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                continue;
+            }
+            if (is_dir($this->releasesDir . '/' . $entry)) {
+                $items[] = $entry;
+            }
+        }
+        rsort($items);
+        return $items;
+    }
+
+    private function writeAtomicPointer(string $releaseId): void
+    {
+        $pointer = rtrim($this->releasesDir, '\\/') . '/active.php';
+        $tmp = rtrim($this->releasesDir, '\\/') . '/.active_' . bin2hex(random_bytes(6)) . '.tmp';
+        $content = "<?php\n\ndeclare(strict_types=1);\n\nreturn " . var_export($releaseId, true) . ";\n";
+        file_put_contents($tmp, $content, LOCK_EX);
+        rename($tmp, $pointer);
+    }
+
+    private function extractSafely(ZipArchive $zip, string $destDir): bool
+    {
+        if (!mkdir($destDir, 0750, true) && !is_dir($destDir)) {
+            return false;
+        }
+        $destReal = realpath($destDir);
+        if ($destReal === false) {
+            return false;
+        }
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (!is_string($name)) {
+                return false;
+            }
+            $normalized = str_replace('\\', '/', $name);
+            if (
+                str_starts_with($normalized, '/') ||
+                str_contains($normalized, '../') ||
+                str_contains($normalized, "\0") ||
+                preg_match('/^[a-zA-Z]:/', $normalized) === 1
+            ) {
+                return false;
+            }
+        }
+
+        return $zip->extractTo($destReal);
+    }
+
+    private function consumeNonce(string $nonce): bool
+    {
+        $file = rtrim($this->releasesDir, '\\/') . '/.nonces.json';
+        if (!is_dir($this->releasesDir)) {
+            @mkdir($this->releasesDir, 0750, true);
+        }
+
+        $now = time();
+        $cutoff = $now - (self::MAX_CLOCK_SKEW_SECONDS * 2);
+
+        $fp = @fopen($file, 'c+');
+        if ($fp === false) {
+            return false;
+        }
+        try {
+            if (!flock($fp, LOCK_EX)) {
+                return false;
+            }
+            $raw = stream_get_contents($fp);
+            $seen = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
+            if (!is_array($seen)) {
+                $seen = [];
+            }
+
+            $seen = array_filter($seen, fn (mixed $ts): bool => is_int($ts) && $ts >= $cutoff);
+            if (array_key_exists($nonce, $seen)) {
+                return false;
+            }
+
+            $seen[$nonce] = $now;
+            ftruncate($fp, 0);
+            rewind($fp);
+            fwrite($fp, (string) json_encode($seen));
+            fflush($fp);
+            return true;
+        } finally {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+        }
+    }
+
+    private function pruneOldReleases(): void
+    {
+        $active = $this->activeRelease();
+        $releases = $this->listReleases();
+        if (count($releases) <= $this->keepReleases) {
+            return;
+        }
+        $toRemove = array_slice($releases, $this->keepReleases);
+        foreach ($toRemove as $rel) {
+            if ($rel === $active) {
+                continue;
+            }
+            $dir = rtrim($this->releasesDir, '\\/') . '/' . $rel;
+            // Mark expired releases for async/admin cleanup without aggressive deletion.
+            @file_put_contents($dir . '/.expired', gmdate('c'));
+        }
+    }
+}

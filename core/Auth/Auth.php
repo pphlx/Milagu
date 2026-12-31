@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Milagu\Core\Auth;
+
+use Milagu\Core\Db\Database;
+use Milagu\Core\Support\AuditLog;
+
+final class Auth
+{
+    public const AGENT_SCOPES = [
+        'schema:read',
+        'content:read',
+        'draft:write',
+        'tokens:write',
+        'theme:preview',
+        'publish:approve',
+        'rollback:run',
+    ];
+
+    public function __construct(
+        private readonly Database $db,
+        private readonly AuditLog $audit,
+    ) {
+    }
+
+    public static function hashPassword(string $password): string
+    {
+        $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_BCRYPT;
+        return password_hash($password, $algo);
+    }
+
+    public function createUser(string $email, string $password, string $name, string $role = 'admin'): int
+    {
+        $this->db->execute(
+            'INSERT INTO users (email, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?)',
+            [strtolower(trim($email)), self::hashPassword($password), trim($name), $role, gmdate('c')]
+        );
+        return (int) $this->db->lastInsertId();
+    }
+
+    /** @return array<string, mixed>|null */
+    public function attemptLogin(string $email, string $password): ?array
+    {
+        $user = $this->db->fetchOne(
+            'SELECT id, email, password_hash, name, role FROM users WHERE email = ?',
+            [strtolower(trim($email))]
+        );
+        if ($user === null) {
+            $this->audit->record($email, 'auth.login_failed');
+            return null;
+        }
+        if (!password_verify($password, (string) $user['password_hash'])) {
+            $this->audit->record($email, 'auth.login_failed');
+            return null;
+        }
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+            $_SESSION['_milagu_user_id'] = (int) $user['id'];
+        }
+        $this->audit->record((string) $user['email'], 'auth.login_ok');
+        unset($user['password_hash']);
+        return $user;
+    }
+
+    public function logout(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION = [];
+            session_destroy();
+        }
+    }
+
+    /** @return array<string, mixed>|null */
+    public function currentUser(): ?array
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return null;
+        }
+        $uid = $_SESSION['_milagu_user_id'] ?? null;
+        if (!is_int($uid) && !is_string($uid)) {
+            return null;
+        }
+        return $this->db->fetchOne(
+            'SELECT id, email, name, role FROM users WHERE id = ?',
+            [(int) $uid]
+        );
+    }
+
+    /**
+     * Generates a revocable, expiring MILAGU_AGENT_KEY token.
+     * The plaintext token is returned ONCE; only its SHA-256 hash is stored.
+     *
+     * @param list<string> $scopes
+     * @return array{id: int, label: string, token: string, scopes: list<string>, expiresAt: ?string}
+     */
+    public function issueAgentKey(string $label, array $scopes, ?string $expiresAt = null): array
+    {
+        $validScopes = array_values(array_intersect($scopes, self::AGENT_SCOPES));
+        $token = 'mlg_' . bin2hex(random_bytes(24));
+        $hash = hash('sha256', $token);
+
+        $this->db->execute(
+            'INSERT INTO agent_keys (label, token_hash, scopes_json, expires_at, revoked, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+            [$label, $hash, (string) json_encode($validScopes), $expiresAt, gmdate('c')]
+        );
+        $id = (int) $this->db->lastInsertId();
+        $this->audit->record('admin', 'agent_key.issued', $label, ['id' => $id, 'scopes' => $validScopes]);
+
+        return [
+            'id' => $id,
+            'label' => $label,
+            'token' => $token,
+            'scopes' => $validScopes,
+            'expiresAt' => $expiresAt,
+        ];
+    }
+
+    /**
+     * Verifies a bearer token and checks whether it has the required scope.
+     *
+     * @return array{id: int, label: string, scopes: list<string>}|null
+     */
+    public function verifyAgentKey(?string $token, string $requiredScope): ?array
+    {
+        if (!is_string($token) || !str_starts_with($token, 'mlg_')) {
+            return null;
+        }
+
+        $row = $this->db->fetchOne(
+            'SELECT id, label, scopes_json, expires_at, revoked FROM agent_keys WHERE token_hash = ?',
+            [hash('sha256', $token)]
+        );
+        if ($row === null || (int) $row['revoked'] === 1) {
+            return null;
+        }
+
+        $expiresAt = $row['expires_at'] ?? null;
+        if (is_string($expiresAt) && $expiresAt !== '' && strtotime($expiresAt) < time()) {
+            return null;
+        }
+
+        $scopes = json_decode((string) $row['scopes_json'], true);
+        if (!is_array($scopes) || !in_array($requiredScope, $scopes, true)) {
+            return null;
+        }
+
+        return [
+            'id' => (int) $row['id'],
+            'label' => (string) $row['label'],
+            'scopes' => array_values(array_map('strval', $scopes)),
+        ];
+    }
+
+    public function revokeAgentKey(int $id, string $actor): void
+    {
+        $this->db->execute('UPDATE agent_keys SET revoked = 1 WHERE id = ?', [$id]);
+        $this->audit->record($actor, 'agent_key.revoked', (string) $id);
+    }
+}

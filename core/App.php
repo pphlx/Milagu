@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Milagu\Core;
+
+use Milagu\Core\Api\AgentController;
+use Milagu\Core\Auth\Auth;
+use Milagu\Core\Content\StaticCache;
+use Milagu\Core\Contract\ThemeLoader;
+use Milagu\Core\Db\Database;
+use Milagu\Core\Db\Migrator;
+use Milagu\Core\Export\BundleExporter;
+use Milagu\Core\Http\DeployReceiver;
+use Milagu\Core\Http\RateLimiter;
+use Milagu\Core\Http\Request;
+use Milagu\Core\Http\Response;
+use Milagu\Core\Http\Router;
+use Milagu\Core\Support\AuditLog;
+use Milagu\Core\Support\IntegrityChecker;
+use Milagu\Core\Support\PhpSecurityGate;
+use Milagu\Modules\Cms\CmsModule;
+use Milagu\Modules\Cms\CmsRepository;
+
+final class App
+{
+    public const VERSION = '1.0.0';
+
+    public function __construct(
+        public readonly string $rootDir,
+        public readonly Env $env,
+        public readonly Router $router,
+        public readonly Database $db,
+        public readonly ThemeLoader $themes,
+        public readonly IntegrityChecker $integrity,
+        public readonly DeployReceiver $deploy,
+        public readonly AuditLog $audit,
+    ) {
+    }
+
+    public static function boot(string $rootDir): self
+    {
+        $env = Env::load($rootDir . '/site/.env');
+
+        // Configure secure sessions on web requests.
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+            session_set_cookie_params([
+                'httponly' => true,
+                'samesite' => 'Lax',
+                'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+            ]);
+            session_start();
+        }
+
+        $audit = new AuditLog($rootDir . '/site/storage/audit.log');
+        $limiter = new RateLimiter($rootDir . '/site/storage/ratelimit');
+        $cache = new StaticCache($rootDir . '/site/storage/cache');
+        $integrity = new IntegrityChecker($rootDir . '/core');
+        $db = Database::fromEnv($env, $rootDir);
+
+        $migrator = new Migrator($db, $rootDir . '/site/storage/backups');
+        if ($env->isDev() && $db->driver === 'sqlite') {
+            $migrator->migrate($rootDir . '/modules/cms/migrations');
+        }
+
+        $auth = new Auth($db, $audit);
+        $themes = new ThemeLoader($rootDir . '/themes', self::VERSION);
+        $deploy = new DeployReceiver(
+            releasesDir: $rootDir . '/releases',
+            deploySecret: $env->get('DEPLOY_SECRET'),
+            keepReleases: $env->getInt('KEEP_RELEASES', 5),
+            audit: $audit,
+            allowPhpBackport: $env->getBool('ALLOW_PHP_BACKPORT', false),
+        );
+
+        $router = new Router();
+
+        // Health & PHP security status
+        $router->get('/_milagu/health', fn (Request $r): Response => Response::json([
+            'ok' => true,
+            'version' => self::VERSION,
+            'php' => PhpSecurityGate::evaluate(null, $env->getBool('ALLOW_PHP_BACKPORT', false)),
+            'integrity' => $integrity->verify()['mode'],
+            'dbDriver' => $db->driver,
+        ]));
+
+        // Signed deploy receiver (rate-limited)
+        $router->post('/_milagu/deploy', function (Request $r) use ($deploy, $limiter): Response {
+            if (!$limiter->allow('deploy:' . $r->ip, 20, 60)) {
+                return Response::json(['error' => 'Rate limit exceeded.'], 429);
+            }
+            return $deploy->handle($r);
+        });
+
+        // Serve theme static assets safely from themes/<slug>/assets/<file>
+        $router->get('/theme-assets/{slug}/{file}', function (Request $r) use ($themes): Response {
+            $slug = (string) ($r->params['slug'] ?? '');
+            $file = (string) ($r->params['file'] ?? '');
+            if (
+                preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) !== 1 ||
+                preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1
+            ) {
+                return Response::text('Not found', 404);
+            }
+            $path = $themes->themeDir($slug) . '/assets/' . $file;
+            if (!is_file($path)) {
+                return Response::text('Not found', 404);
+            }
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            $mime = match ($ext) {
+                'css' => 'text/css; charset=UTF-8',
+                'js' => 'application/javascript; charset=UTF-8',
+                'svg' => 'image/svg+xml',
+                'png' => 'image/png',
+                'jpg', 'jpeg' => 'image/jpeg',
+                'webp' => 'image/webp',
+                'woff2' => 'font/woff2',
+                default => 'application/octet-stream',
+            };
+            return new Response((string) file_get_contents($path), 200, [
+                'Content-Type' => $mime,
+                'Cache-Control' => 'public, max-age=86400',
+            ]);
+        });
+
+        // CMS module + Agent Control Plane
+        $cmsRepo = new CmsRepository($db, $cache);
+        $previewSecret = $env->get('PREVIEW_SECRET', $env->get('APP_KEY', 'dev-preview-secret'));
+        $exporter = new BundleExporter(self::VERSION, $cmsRepo, $rootDir . '/site/uploads');
+        $agent = new AgentController(self::VERSION, $auth, $cmsRepo, $themes, $integrity, $deploy, $audit, $previewSecret);
+
+        $router->get('/.well-known/milagu-mcp.json', fn (Request $r): Response => $agent->mcpDescriptor($r));
+        $router->get('/api/v1/agent/site', fn (Request $r): Response => $agent->inspectSite($r));
+        $router->get('/api/v1/agent/content', fn (Request $r): Response => $agent->listContent($r));
+        $router->get('/api/v1/agent/content/{slug}', fn (Request $r): Response => $agent->getContent($r));
+        $router->post('/api/v1/agent/content/draft', fn (Request $r): Response => $agent->upsertDraft($r));
+        $router->post('/api/v1/agent/tokens', fn (Request $r): Response => $agent->setTokens($r));
+        $router->post('/api/v1/agent/preview', fn (Request $r): Response => $agent->previewUrl($r));
+        $router->post('/api/v1/agent/publish', fn (Request $r): Response => $agent->publish($r));
+        $router->post('/api/v1/agent/rollback', fn (Request $r): Response => $agent->rollback($r));
+
+        $cms = new CmsModule($cmsRepo, $auth, $themes, $integrity, $deploy, $exporter, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache');
+        $cms->register($router);
+
+        return new self($rootDir, $env, $router, $db, $themes, $integrity, $deploy, $audit);
+    }
+
+    public function handle(Request $request): Response
+    {
+        $response = $this->router->dispatch($request);
+        if ($response !== null) {
+            return $response;
+        }
+        return Response::html('<h1>404 — Not Found</h1>', 404);
+    }
+}
