@@ -151,6 +151,29 @@ final class ThemeLoader
     }
 
     /**
+     * Validates a theme token override value to prevent CSS injection via :root{} styles.
+     *
+     * @param array<string, mixed> $tokenDef
+     */
+    public static function isSafeTokenValue(mixed $value, array $tokenDef = []): bool
+    {
+        if (!is_string($value)) {
+            return false;
+        }
+        $trimmed = trim($value);
+        if ($trimmed === '' || strlen($trimmed) > 120) {
+            return false;
+        }
+        if (preg_match('/[\x00-\x1F\x7F;{}<>\\\\]|\/\*|\*\/|@import|url\s*\(|expression\s*\(/i', $trimmed) === 1) {
+            return false;
+        }
+        if (($tokenDef['type'] ?? '') === 'color') {
+            return preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $trimmed) === 1;
+        }
+        return preg_match('/^[a-zA-Z0-9#(),.%\'"\s-]+$/', $trimmed) === 1;
+    }
+
+    /**
      * @param array<string, mixed> $overrides
      * @return array<string, mixed>
      */
@@ -166,7 +189,10 @@ final class ThemeLoader
         }
         foreach ($overrides as $key => $val) {
             if (array_key_exists($key, $resolved)) {
-                $resolved[$key] = $val;
+                $def = is_array($tokenDefs[$key] ?? null) ? $tokenDefs[$key] : [];
+                if (self::isSafeTokenValue($val, $def)) {
+                    $resolved[$key] = trim((string) $val);
+                }
             }
         }
         return $resolved;

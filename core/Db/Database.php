@@ -60,10 +60,10 @@ final class Database
         }
 
         if ($driver === 'mysql') {
-            $host = (string) ($config['host'] ?? '127.0.0.1');
+            $host = self::assertSafeDsnParam((string) ($config['host'] ?? '127.0.0.1'), 'host');
             $port = (int) ($config['port'] ?? 3306);
-            $name = (string) ($config['name'] ?? 'milagu_prod');
-            $charset = (string) ($config['charset'] ?? 'utf8mb4');
+            $name = self::assertSafeDsnParam((string) ($config['name'] ?? 'milagu_prod'), 'dbname');
+            $charset = self::assertSafeDsnParam((string) ($config['charset'] ?? 'utf8mb4'), 'charset');
             $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $name, $charset);
 
             $sslCa = (string) ($config['sslCa'] ?? '');
@@ -76,16 +76,24 @@ final class Database
         }
 
         if ($driver === 'pgsql') {
-            $host = (string) ($config['host'] ?? '127.0.0.1');
+            $host = self::assertSafeDsnParam((string) ($config['host'] ?? '127.0.0.1'), 'host');
             $port = (int) ($config['port'] ?? 5432);
-            $name = (string) ($config['name'] ?? 'milagu_prod');
-            $sslMode = (string) ($config['sslMode'] ?? 'prefer');
+            $name = self::assertSafeDsnParam((string) ($config['name'] ?? 'milagu_prod'), 'dbname');
+            $sslMode = self::assertSafeDsnParam((string) ($config['sslMode'] ?? 'prefer'), 'sslmode');
             $dsn = sprintf('pgsql:host=%s;port=%d;dbname=%s;sslmode=%s', $host, $port, $name, $sslMode);
             $this->pdo = new PDO($dsn, $username, $password, $options);
             return;
         }
 
         throw new RuntimeException('Unsupported database driver: ' . $driver);
+    }
+
+    private static function assertSafeDsnParam(string $value, string $field): string
+    {
+        if (preg_match('/[;\r\n\0]/', $value) === 1) {
+            throw new RuntimeException("Invalid character in database {$field} parameter.");
+        }
+        return $value;
     }
 
     public static function fromEnv(Env $env, string $rootDir): self

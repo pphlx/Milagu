@@ -6,6 +6,8 @@ namespace Milagu\Core\Http;
 
 final class Request
 {
+    public const MAX_RAW_BODY_BYTES = 33_554_432; // 32 MB hard cap
+
     /**
      * @param array<string, string> $query
      * @param array<string, mixed> $body
@@ -21,6 +23,7 @@ final class Request
         public readonly array $headers,
         public readonly string $ip,
         public readonly array $params = [],
+        public readonly bool $bodyTooLarge = false,
     ) {
     }
 
@@ -47,12 +50,24 @@ final class Request
             }
         }
 
-        $rawBody = file_get_contents('php://input');
-        $rawBody = is_string($rawBody) ? $rawBody : '';
+        $rawBody = '';
+        $bodyTooLarge = false;
+        $fh = fopen('php://input', 'rb');
+        if ($fh !== false) {
+            $chunk = stream_get_contents($fh, self::MAX_RAW_BODY_BYTES + 1);
+            fclose($fh);
+            if (is_string($chunk)) {
+                if (strlen($chunk) > self::MAX_RAW_BODY_BYTES) {
+                    $bodyTooLarge = true;
+                } else {
+                    $rawBody = $chunk;
+                }
+            }
+        }
 
         $contentType = strtolower($headers['content-type'] ?? '');
         $body = $_POST;
-        if (str_contains($contentType, 'application/json') && $rawBody !== '') {
+        if (!$bodyTooLarge && str_contains($contentType, 'application/json') && $rawBody !== '') {
             $decoded = json_decode($rawBody, true);
             if (is_array($decoded)) {
                 $body = $decoded;
@@ -74,6 +89,7 @@ final class Request
             rawBody: $rawBody,
             headers: $headers,
             ip: (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'),
+            bodyTooLarge: $bodyTooLarge,
         );
     }
 
@@ -89,6 +105,7 @@ final class Request
             headers: $this->headers,
             ip: $this->ip,
             params: $params,
+            bodyTooLarge: $this->bodyTooLarge,
         );
     }
 

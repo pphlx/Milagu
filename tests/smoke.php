@@ -521,6 +521,121 @@ assertTrue($rbacAdminUsers?->status === 403 && $rbacUploadTheme?->status === 403
 $_SESSION['_milagu_user_id'] = $uid1;
 $rbacOkAdmin = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/admin/users', [], [], '', [], '127.0.0.1'));
 assertTrue($rbacOkAdmin?->status === 200, 'RBAC allows admin role on /admin/users with 200');
+
+// 23. High & Medium audit fix regression tests
+// 23a. Author cannot bypass RBAC via publish_now=1 on /admin/content/save or access /admin/themes
+$_SESSION['_milagu_user_id'] = $authorId;
+$rbacPublishNow = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('POST', '/admin/content/save', [], [
+    '_csrf' => str_repeat('a', 64),
+    'slug' => 'home',
+    'title' => 'Hijacked',
+    'collection' => 'page',
+    'body_md' => 'nope',
+    'publish_now' => '1',
+], '', [], '127.0.0.1'));
+assertTrue($rbacPublishNow?->status === 403, 'RBAC blocks author publish_now=1 bypass with 403');
+$rbacAuthorThemes = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/admin/themes', [], [], '', [], '127.0.0.1'));
+assertTrue($rbacAuthorThemes?->status === 403, 'RBAC blocks author from GET /admin/themes with 403');
+$rbacBadCsrfPwd = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('POST', '/admin/settings/password', [], ['_csrf' => 'wrong'], '', [], '127.0.0.1'));
+assertTrue($rbacBadCsrfPwd?->status === 403, 'Invalid CSRF on password change returns 403');
 $_SESSION = $prevSession;
+
+// 23b. Safe URL filtering blocks javascript:/data:/vbscript:/protocol-relative URLs in menus & hero blocks
+assertTrue(!ViewContext::isSafeUrl('javascript:alert(1)'), 'Blocks javascript: URL');
+assertTrue(!ViewContext::isSafeUrl('  JaVaScRiPt:alert(1)'), 'Blocks mixed-case/padded javascript: URL');
+assertTrue(!ViewContext::isSafeUrl('data:text/html,<script>alert(1)</script>'), 'Blocks data: URL');
+assertTrue(!ViewContext::isSafeUrl('vbscript:msgbox(1)'), 'Blocks vbscript: URL');
+assertTrue(!ViewContext::isSafeUrl('//evil.example/phish'), 'Blocks protocol-relative // URL');
+assertTrue(ViewContext::isSafeUrl('https://milagu.org/docs') && ViewContext::isSafeUrl('/blog') && ViewContext::isSafeUrl('#top') && ViewContext::isSafeUrl('mailto:hi@milagu.org'), 'Allows safe URL schemes');
+$xssHeroCtx = new ViewContext(
+    site: ['name' => 'Test', 'tagline' => '', 'version' => '1.0.0'],
+    tokens: $themes->resolveTokens('editorial'),
+    menus: ['header' => [['label' => 'Trap', 'url' => 'javascript:alert(1)']]],
+    page: ['title' => 'Home', 'slug' => 'home', 'html' => ''],
+    items: [],
+    user: null,
+    csrf: 'csrf',
+    routes: ['home' => '/', 'blog' => '/blog', 'admin' => '/admin', 'login' => '/admin/login', 'logout' => '/admin/logout'],
+    assets: ['css' => [], 'js' => []],
+    themeSlug: 'editorial',
+);
+$xssHeroHtml = $themes->renderBlocks('editorial', [['type' => 'hero', 'data' => ['heading' => 'Hi', 'subheading' => 'Sub', 'ctaLabel' => 'Go', 'ctaUrl' => 'javascript:alert(2)']]], $xssHeroCtx);
+$xssPageHtml = $themes->render('editorial', 'home', $xssHeroCtx, $xssHeroHtml);
+assertTrue(!str_contains(strtolower($xssPageHtml), 'javascript:'), 'Themes strip javascript: from menu and hero CTA links');
+
+// 23c. CSS token injection blocked in ThemeLoader & AgentController
+assertTrue(!ThemeLoader::isSafeTokenValue('#fff;background:url(https://evil.test)', ['type' => 'color']), 'Blocks CSS breakout in color token');
+assertTrue(!ThemeLoader::isSafeTokenValue('#fff}body{display:none', ['type' => 'color']), 'Blocks brace breakout in color token');
+assertTrue(ThemeLoader::isSafeTokenValue('#0ea5e9', ['type' => 'color']), 'Allows valid hex color token');
+$resolvedSanitized = $themes->resolveTokens('editorial', ['accentColor' => '#fff}body{color:red']);
+assertTrue($resolvedSanitized['accentColor'] === '#b45309', 'ThemeLoader::resolveTokens drops unsafe stored token override');
+$tokKey = $auth->issueAgentKey('tok-bot', ['tokens:write']);
+$badTokRes = $agent->setTokens(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/tokens', [], ['tokens' => ['accentColor' => '#000;background:red']], '', ['authorization' => 'Bearer ' . $tokKey['token']], '127.0.0.1'));
+assertTrue($badTokRes->status === 422, 'AgentController::setTokens rejects CSS injection with 422');
+
+// 23d. BundleImporter rejects unverified media files missing from manifest checksums & bare ".." entry
+$unverZip = $tmpDir . '/unverified_media.zip';
+$uz = new ZipArchive();
+$uz->open($unverZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$uz->addFromString('data/cms.json', $cmsJson);
+$uz->addFromString('media/sneaky.png', "\x89PNG\r\n\x1a\n");
+$uz->addFromString('manifest.json', (string) json_encode(['checksums' => ['data/cms.json' => hash('sha256', $cmsJson)]]));
+$uz->close();
+assertTrue(!$importer->importFromFile($unverZip, 'smoke', false)['ok'], 'BundleImporter rejects media entry absent from manifest checksums');
+
+$dotZip = $tmpDir . '/dot_bundle.zip';
+$dz = new ZipArchive();
+$dz->open($dotZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$dz->addFromString('foo/..', 'bad');
+$dz->close();
+assertTrue(!$importer->importFromFile($dotZip, 'smoke', false)['ok'], 'BundleImporter blocks trailing .. path traversal');
+
+// 23e. Env::load round-trips Installer::quoteEnv escapes (\" and \\)
+$trickyPass = 'p@ss"word\\123';
+$quotedPass = $quoteRef->invoke(null, $trickyPass);
+$envFile = $tmpDir . '/roundtrip.env';
+file_put_contents($envFile, "DB_PASS={$quotedPass}\n");
+$loadedEnv = \Milagu\Core\Env::load($envFile);
+assertTrue($loadedEnv->get('DB_PASS') === $trickyPass, 'Env::load unescapes quoted backslash and double-quote values');
+
+// 23f. Database rejects semicolon DSN injection
+$dsnBlocked = false;
+try {
+    new Database(['driver' => 'mysql', 'host' => '127.0.0.1;dbname=evil', 'name' => 'milagu']);
+} catch (\RuntimeException) {
+    $dsnBlocked = true;
+}
+assertTrue($dsnBlocked, 'Database rejects semicolon in DSN parameters');
+
+// 23g. Sitemap resists Host header poisoning (APP_URL canonical + per-host cache isolation)
+$canonCms = new \Milagu\Modules\Cms\CmsModule($repo, $auth, $themes, $ti, $checker, $deploy, $exporter, $importer, $media, $audit, $rbacLimiter, 'test-secret', $tmpDir . '/cache_canon', null, '', 'https://milagu.org');
+$canonRouter = new \Milagu\Core\Http\Router();
+$canonCms->register($canonRouter);
+$smPoison = $canonRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/sitemap.xml', [], [], '', ['host' => 'evil.example'], '127.0.0.1'));
+assertTrue($smPoison !== null && str_contains($smPoison->body, 'https://milagu.org/') && !str_contains($smPoison->body, 'evil.example'), 'Sitemap uses canonical APP_URL ignoring spoofed Host header');
+
+$noAppUrlCms = new \Milagu\Modules\Cms\CmsModule($repo, $auth, $themes, $ti, $checker, $deploy, $exporter, $importer, $media, $audit, $rbacLimiter, 'test-secret', $tmpDir . '/cache_hosts');
+$noAppUrlRouter = new \Milagu\Core\Http\Router();
+$noAppUrlCms->register($noAppUrlRouter);
+$noAppUrlRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/sitemap.xml', [], [], '', ['host' => 'evil.example'], '127.0.0.1'));
+$smClean = $noAppUrlRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/sitemap.xml', [], [], '', ['host' => 'good.example'], '127.0.0.1'));
+assertTrue($smClean !== null && str_contains($smClean->body, 'good.example') && !str_contains($smClean->body, 'evil.example'), 'Sitemap isolates cache per Host when APP_URL is unset');
+
+// 23h. IntegrityChecker strict mode fails closed on unsigned/unverified manifest
+$strictDir = $tmpDir . '/strict_core';
+mkdir($strictDir, 0750, true);
+file_put_contents($strictDir . '/a.php', "<?php\n");
+$strictChecker = new IntegrityChecker($strictDir, null, true);
+file_put_contents($strictDir . '/core-manifest.json', (string) json_encode([
+    'name' => 'milagu-core',
+    'version' => '1.0.0',
+    'files' => $strictChecker->computeHashes(),
+]));
+$strictRes = $strictChecker->verify();
+assertTrue(!$strictRes['valid'] && $strictRes['mode'] === 'ejected', 'IntegrityChecker strict mode fails closed on unsigned manifest');
+
+// 23i. DeployReceiver returns 413 for oversized request bodies
+$hugeReq = new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], '', [], '127.0.0.1', [], true);
+assertTrue($deploy->handle($hugeReq)->status === 413, 'DeployReceiver rejects oversized body with 413');
 
 echo "ALL SMOKE TESTS PASSED\n";

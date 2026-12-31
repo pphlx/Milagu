@@ -39,6 +39,35 @@ final class ViewContext
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    /**
+     * Validates that a link target uses a safe scheme (blocks javascript:, vbscript:, data:,
+     * protocol-relative //, and control characters).
+     */
+    public static function isSafeUrl(string $url): bool
+    {
+        $trimmed = trim($url);
+        if ($trimmed === '' || preg_match('/[\x00-\x1F\x7F]/', $trimmed) === 1) {
+            return false;
+        }
+        $lower = strtolower($trimmed);
+        if (str_starts_with($lower, 'https://') || str_starts_with($lower, 'http://') || str_starts_with($lower, 'mailto:')) {
+            return true;
+        }
+        if (str_starts_with($trimmed, '/') && !str_starts_with($trimmed, '//')) {
+            return true;
+        }
+        if (str_starts_with($trimmed, '#')) {
+            return true;
+        }
+        return false;
+    }
+
+    public function safeUrl(mixed $url, string $fallback = '#'): string
+    {
+        $str = (string) $url;
+        return $this->e(self::isSafeUrl($str) ? trim($str) : $fallback);
+    }
+
     public function token(string $key, mixed $fallback = ''): mixed
     {
         return $this->tokens[$key] ?? $fallback;

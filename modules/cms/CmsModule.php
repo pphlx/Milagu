@@ -46,6 +46,7 @@ final class CmsModule
         string $cacheDir,
         private readonly ?Migrator $migrator = null,
         private readonly string $migrationsDir = '',
+        private readonly string $appUrl = '',
     ) {
         $this->cache = new StaticCache($cacheDir);
     }
@@ -130,6 +131,9 @@ final class CmsModule
 
     private function renderSearch(Request $request): Response
     {
+        if (!$this->limiter->allow('search:' . $request->ip, 60, 60)) {
+            return Response::text('Too many search requests.', 429);
+        }
         $themeSlug = $this->repo->activeTheme();
         $q = trim((string) ($request->query['q'] ?? ''));
         $results = $q !== '' ? $this->repo->searchEngine()->search($q, 30) : [];
@@ -144,16 +148,31 @@ final class CmsModule
         ]);
     }
 
+    private function canonicalBaseUrl(Request $request): string
+    {
+        $configured = rtrim(trim($this->appUrl), '/');
+        if ($configured !== '' && filter_var($configured, FILTER_VALIDATE_URL) !== false) {
+            $scheme = strtolower((string) parse_url($configured, PHP_URL_SCHEME));
+            if ($scheme === 'https' || $scheme === 'http') {
+                return $configured;
+            }
+        }
+        $scheme = ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') === '443')) ? 'https' : 'http';
+        $host = trim($request->header('host', 'localhost'));
+        if (preg_match('/^[a-zA-Z0-9.-]+(?::[0-9]{1,5})?$/', $host) !== 1) {
+            $host = 'localhost';
+        }
+        return $scheme . '://' . $host;
+    }
+
     private function renderSitemap(Request $request): Response
     {
-        $cached = $this->cache->get('seo:sitemap.xml');
+        $base = $this->canonicalBaseUrl($request);
+        $cacheKey = $this->appUrl !== '' ? 'seo:sitemap.xml' : 'seo:sitemap:' . hash('sha256', $base);
+        $cached = $this->cache->get($cacheKey);
         if ($cached !== null) {
             return new Response($cached, 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'X-Milagu-Cache' => 'HIT']);
         }
-
-        $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $host = $request->header('host', 'localhost');
-        $base = $scheme . '://' . preg_replace('/[^a-zA-Z0-9.:-]/', '', $host);
 
         $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
         $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
@@ -174,15 +193,13 @@ final class CmsModule
         } while ($chunk['hasMore'] && $emitted < 50000);
         $xml .= "</urlset>\n";
 
-        $this->cache->put('seo:sitemap.xml', $xml);
+        $this->cache->put($cacheKey, $xml);
         return new Response($xml, 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'X-Milagu-Cache' => 'MISS']);
     }
 
     private function renderRobots(Request $request): Response
     {
-        $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $host = $request->header('host', 'localhost');
-        $base = $scheme . '://' . preg_replace('/[^a-zA-Z0-9.:-]/', '', $host);
+        $base = $this->canonicalBaseUrl($request);
 
         $txt = "User-agent: *\n"
             . "Disallow: /admin\n"
@@ -226,6 +243,9 @@ final class CmsModule
 
     private function renderPreview(Request $request): Response
     {
+        if (!$this->limiter->allow('preview:' . $request->ip, 60, 60)) {
+            return Response::text('Too many preview requests.', 429);
+        }
         $slug = (string) ($request->query['slug'] ?? 'home');
         $theme = (string) ($request->query['theme'] ?? $this->repo->activeTheme());
         $exp = (string) ($request->query['exp'] ?? '0');
@@ -355,9 +375,9 @@ final class CmsModule
 
     private function adminThemes(): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin']);
+        if ($user instanceof Response) {
+            return $user;
         }
         $activeTheme = $this->repo->activeTheme();
         $manifest = $this->themes->loadManifest($activeTheme);
@@ -395,12 +415,23 @@ final class CmsModule
         }
         $activeTheme = $this->repo->activeTheme();
         $manifest = $this->themes->loadManifest($activeTheme);
-        $allowed = is_array($manifest['tokens'] ?? null) ? array_keys($manifest['tokens']) : [];
+        $tokenDefs = is_array($manifest['tokens'] ?? null) ? $manifest['tokens'] : [];
         $updates = [];
-        foreach ($allowed as $key) {
-            if (array_key_exists('token_' . $key, $request->body)) {
-                $updates[$key] = trim((string) $request->body['token_' . $key]);
+        $invalid = [];
+        foreach ($tokenDefs as $key => $def) {
+            if (!array_key_exists('token_' . $key, $request->body)) {
+                continue;
             }
+            $val = trim((string) $request->body['token_' . $key]);
+            if (!ThemeLoader::isSafeTokenValue($val, is_array($def) ? $def : [])) {
+                $invalid[] = (string) $key;
+                continue;
+            }
+            $updates[(string) $key] = $val;
+        }
+        if ($invalid !== []) {
+            Flash::set('error', 'Rejected unsafe CSS value(s) for: ' . implode(', ', $invalid));
+            return Response::redirect('/admin/themes');
         }
         if ($updates !== []) {
             $this->repo->saveTokenOverrides($updates);
@@ -542,9 +573,9 @@ final class CmsModule
 
     private function handleSaveContent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor', 'author'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slug = trim((string) ($request->body['slug'] ?? ''));
         $title = trim((string) ($request->body['title'] ?? ''));
@@ -553,6 +584,15 @@ final class CmsModule
         $excerpt = (string) ($request->body['excerpt'] ?? '');
         $metaDesc = (string) ($request->body['meta_description'] ?? '');
         $publishNow = ($request->body['publish_now'] ?? '') === '1';
+
+        if ($publishNow && !in_array(strtolower((string) ($user['role'] ?? '')), ['admin', 'editor'], true)) {
+            $this->audit->record((string) ($user['email'] ?? 'unknown'), 'auth.rbac_denied', $request->path, [
+                'role' => strtolower((string) ($user['role'] ?? '')),
+                'action' => 'publish_now',
+                'slug' => $slug,
+            ]);
+            return Response::text('Forbidden: authors cannot publish content directly.', 403);
+        }
 
         if (preg_match('/^[a-z0-9][a-z0-9-\/]{0,120}$/', $slug) !== 1 || $title === '') {
             Flash::set('error', 'Title and valid lowercase slug (letters, numbers, hyphens) are required.');
@@ -664,6 +704,10 @@ final class CmsModule
         $url = trim((string) ($request->body['url'] ?? ''));
         $order = (int) ($request->body['sort_order'] ?? 10);
         if ($label !== '' && $url !== '') {
+            if (!ViewContext::isSafeUrl($url)) {
+                Flash::set('error', 'Menu URL must start with /, #, https://, http://, or mailto:.');
+                return Response::redirect('/admin/menus');
+            }
             $this->repo->addMenuItem($slot, $label, $url, $order);
             $this->audit->record((string) $user['email'], 'menu.item_added', $slot, ['label' => $label, 'url' => $url]);
             Flash::set('success', "Added '{$label}' to {$slot} menu.");
@@ -899,9 +943,9 @@ final class CmsModule
 
     private function handleChangePassword(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor', 'author'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $current = (string) ($request->body['current_password'] ?? '');
         $next = (string) ($request->body['new_password'] ?? '');

@@ -167,13 +167,24 @@ final class AgentController
 
         $tokens = is_array($request->body['tokens'] ?? null) ? $request->body['tokens'] : [];
         $manifest = $this->themes->loadManifest($this->cms->activeTheme());
-        $allowed = is_array($manifest['tokens'] ?? null) ? array_keys($manifest['tokens']) : [];
+        $tokenDefs = is_array($manifest['tokens'] ?? null) ? $manifest['tokens'] : [];
 
         $filtered = [];
+        $invalid = [];
         foreach ($tokens as $key => $val) {
-            if (in_array((string) $key, $allowed, true)) {
-                $filtered[(string) $key] = $val;
+            $k = (string) $key;
+            if (!array_key_exists($k, $tokenDefs)) {
+                continue;
             }
+            $def = is_array($tokenDefs[$k]) ? $tokenDefs[$k] : [];
+            if (!ThemeLoader::isSafeTokenValue($val, $def)) {
+                $invalid[] = $k;
+                continue;
+            }
+            $filtered[$k] = trim((string) $val);
+        }
+        if ($invalid !== []) {
+            return Response::json(['error' => 'Invalid CSS token value(s).', 'fields' => $invalid], 422);
         }
 
         $actor = 'agent:' . $agent['label'];

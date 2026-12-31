@@ -47,12 +47,15 @@ final class App
         $codeDir = $codeDir ?? $rootDir;
         $env = Env::load($rootDir . '/site/.env');
 
-        // Configure secure sessions on web requests.
+        // Configure secure sessions on web requests (proxy/APP_URL aware).
         if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+            $isHttps = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+                || str_starts_with(strtolower($env->get('APP_URL')), 'https://');
             session_set_cookie_params([
                 'httponly' => true,
                 'samesite' => 'Lax',
-                'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+                'secure' => $isHttps,
             ]);
             session_start();
         }
@@ -66,7 +69,11 @@ final class App
         } elseif ($pubkey === '' && is_file($codeDir . '/core/release-pubkey.hex')) {
             $pubkey = trim((string) file_get_contents($codeDir . '/core/release-pubkey.hex'));
         }
-        $integrity = new IntegrityChecker($codeDir . '/core', $pubkey !== '' ? $pubkey : null);
+        $integrity = new IntegrityChecker(
+            $codeDir . '/core',
+            $pubkey !== '' ? $pubkey : null,
+            $env->getBool('REQUIRE_SIGNED_CORE', false),
+        );
         $db = Database::fromEnv($env, $rootDir);
 
         $migrationsDir = $codeDir . '/modules/cms/migrations';
@@ -90,13 +97,17 @@ final class App
         $router = new Router();
 
         // Health & PHP security status
-        $router->get('/_milagu/health', fn (Request $r): Response => Response::json([
-            'ok' => true,
-            'version' => self::VERSION,
-            'php' => PhpSecurityGate::evaluate(null, $env->getBool('ALLOW_PHP_BACKPORT', false)),
-            'integrity' => $integrity->verify()['mode'],
-            'dbDriver' => $db->driver,
-        ]));
+        $router->get('/_milagu/health', function (Request $r) use ($env, $integrity, $db): Response {
+            $intStatus = $integrity->verify();
+            return Response::json([
+                'ok' => true,
+                'version' => self::VERSION,
+                'php' => PhpSecurityGate::evaluate(null, $env->getBool('ALLOW_PHP_BACKPORT', false)),
+                'integrity' => $intStatus['mode'],
+                'signatureStatus' => $intStatus['signatureValid'] === true ? 'verified' : ($intStatus['signatureValid'] === false ? 'invalid' : 'unverified'),
+                'dbDriver' => $db->driver,
+            ]);
+        });
 
         // Signed deploy receiver (rate-limited)
         $router->post('/_milagu/deploy', function (Request $r) use ($deploy, $limiter): Response {
@@ -218,17 +229,26 @@ final class App
             return new Response((string) file_get_contents($path), 200, $headers);
         });
 
-        $router->get('/.well-known/milagu-mcp.json', fn (Request $r): Response => $agent->mcpDescriptor($r));
-        $router->get('/api/v1/agent/site', fn (Request $r): Response => $agent->inspectSite($r));
-        $router->get('/api/v1/agent/content', fn (Request $r): Response => $agent->listContent($r));
-        $router->get('/api/v1/agent/content/{slug}', fn (Request $r): Response => $agent->getContent($r));
-        $router->post('/api/v1/agent/content/draft', fn (Request $r): Response => $agent->upsertDraft($r));
-        $router->post('/api/v1/agent/tokens', fn (Request $r): Response => $agent->setTokens($r));
-        $router->post('/api/v1/agent/preview', fn (Request $r): Response => $agent->previewUrl($r));
-        $router->post('/api/v1/agent/publish', fn (Request $r): Response => $agent->publish($r));
-        $router->post('/api/v1/agent/rollback', fn (Request $r): Response => $agent->rollback($r));
+        $agentGuard = static function (callable $handler) use ($limiter): callable {
+            return static function (Request $r) use ($handler, $limiter): Response {
+                if (!$limiter->allow('agent:' . $r->ip, 120, 60)) {
+                    return Response::json(['error' => 'Rate limit exceeded.'], 429);
+                }
+                return $handler($r);
+            };
+        };
 
-        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir);
+        $router->get('/.well-known/milagu-mcp.json', fn (Request $r): Response => $agent->mcpDescriptor($r));
+        $router->get('/api/v1/agent/site', $agentGuard(fn (Request $r): Response => $agent->inspectSite($r)));
+        $router->get('/api/v1/agent/content', $agentGuard(fn (Request $r): Response => $agent->listContent($r)));
+        $router->get('/api/v1/agent/content/{slug}', $agentGuard(fn (Request $r): Response => $agent->getContent($r)));
+        $router->post('/api/v1/agent/content/draft', $agentGuard(fn (Request $r): Response => $agent->upsertDraft($r)));
+        $router->post('/api/v1/agent/tokens', $agentGuard(fn (Request $r): Response => $agent->setTokens($r)));
+        $router->post('/api/v1/agent/preview', $agentGuard(fn (Request $r): Response => $agent->previewUrl($r)));
+        $router->post('/api/v1/agent/publish', $agentGuard(fn (Request $r): Response => $agent->publish($r)));
+        $router->post('/api/v1/agent/rollback', $agentGuard(fn (Request $r): Response => $agent->rollback($r)));
+
+        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir, $env->get('APP_URL'));
         $cms->register($router);
 
         return new self($rootDir, $codeDir, $env, $router, $db, $themes, $integrity, $deploy, $audit);

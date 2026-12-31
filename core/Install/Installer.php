@@ -11,6 +11,7 @@ use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Db\Database;
 use Milagu\Core\Db\Migrator;
 use Milagu\Core\Http\Csrf;
+use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
 use Milagu\Core\Support\AuditLog;
@@ -49,6 +50,11 @@ final class Installer
 
     private function runInstall(Request $request): Response
     {
+        $limiter = new RateLimiter(rtrim(sys_get_temp_dir(), '\\/') . '/milagu_install_rl');
+        if (!$limiter->allow('install:' . $request->ip, 20, 300)) {
+            return Response::html($this->renderForm(Csrf::token(), 'Too many installation attempts. Please wait a few minutes.', $request->body), 429);
+        }
+
         if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
             return Response::html($this->renderForm(Csrf::token(), 'Invalid CSRF token. Please reload and try again.', $request->body), 403);
         }
@@ -79,6 +85,10 @@ final class Installer
         }
         if (strlen($adminPass) < 10) {
             return Response::html($this->renderForm(Csrf::token(), 'Admin password must be at least 10 characters.', $request->body), 422);
+        }
+
+        if (preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $themeSlug) !== 1) {
+            return Response::html($this->renderForm(Csrf::token(), 'Invalid theme slug.', $request->body), 422);
         }
 
         $themes = new ThemeLoader($this->rootDir . '/themes', App::VERSION);

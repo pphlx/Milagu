@@ -32,7 +32,7 @@
       </a>
       <nav class="ed-nav">
         <?php foreach ($ctx->menu('header') as $item): ?>
-          <a href="<?= $ctx->e($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
+          <a href="<?= $ctx->safeUrl($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
         <?php endforeach; ?>
         <form class="ed-search" action="/search" method="get" role="search">
           <input type="search" name="q" placeholder="Search…" aria-label="Search site">

@@ -56,6 +56,9 @@ final class DeployReceiver
 
     public function handle(Request $request): Response
     {
+        if ($request->bodyTooLarge) {
+            return Response::json(['error' => 'Deploy payload exceeds maximum allowed size (32 MB).'], 413);
+        }
         if ($this->deploySecret === '') {
             return Response::json(['error' => 'Deploy secret is not configured.'], 503);
         }
@@ -271,11 +274,18 @@ final class DeployReceiver
             $normalized = str_replace('\\', '/', $name);
             if (
                 str_starts_with($normalized, '/') ||
-                str_contains($normalized, '../') ||
+                preg_match('#(^|/)\.\.(/|$)#', $normalized) === 1 ||
                 str_contains($normalized, "\0") ||
                 preg_match('/^[a-zA-Z]:/', $normalized) === 1
             ) {
                 return false;
+            }
+            $opsys = 0;
+            $attr = 0;
+            if ($zip->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === ZipArchive::OPSYS_UNIX) {
+                if ((($attr >> 16) & 0170000) === 0120000) {
+                    return false; // Reject POSIX symlinks inside release zip.
+                }
             }
             $stat = $zip->statIndex($i);
             $totalSize += max(0, is_array($stat) ? (int) ($stat['size'] ?? 0) : 0);

@@ -54,6 +54,14 @@ final class BundleImporter
                     $errors[] = 'Unsafe path in archive: ' . (string) $name;
                     continue;
                 }
+                $opsys = 0;
+                $attr = 0;
+                if ($zip->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === ZipArchive::OPSYS_UNIX) {
+                    if ((($attr >> 16) & 0170000) === 0120000) {
+                        $errors[] = 'Disallowed symlink in archive: ' . $name;
+                        continue;
+                    }
+                }
                 $stat = $zip->statIndex($i);
                 $size = is_array($stat) ? (int) ($stat['size'] ?? 0) : 0;
                 $totalSize += max(0, $size);
@@ -112,6 +120,9 @@ final class BundleImporter
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string) $zip->getNameIndex($i);
                 if (str_starts_with($name, 'media/') && !str_ends_with($name, '/')) {
+                    if (!array_key_exists($name, $manifest['checksums'])) {
+                        return ['ok' => false, 'itemsImported' => 0, 'mediaImported' => 0, 'settingsImported' => 0, 'errors' => ['Unverified media file missing from manifest checksums: ' . $name]];
+                    }
                     $mediaEntries[] = $name;
                 }
             }
@@ -141,18 +152,27 @@ final class BundleImporter
                 if (!isset($item['slug'], $item['title'])) {
                     return;
                 }
+                $slug = trim((string) $item['slug']);
+                $title = trim((string) $item['title']);
+                $collection = trim((string) ($item['collection'] ?? 'page'));
+                if (preg_match('/^[a-z0-9][a-z0-9-\/]{0,120}$/', $slug) !== 1 || $title === '') {
+                    return;
+                }
+                if (!in_array($collection, ['page', 'post'], true)) {
+                    $collection = 'page';
+                }
                 $blocks = is_array($item['blocks'] ?? null) ? $item['blocks'] : [];
                 $saved = $this->cms->saveDraft(
-                    (string) ($item['collection'] ?? 'page'),
-                    (string) $item['slug'],
-                    (string) $item['title'],
+                    $collection,
+                    $slug,
+                    $title,
                     (string) ($item['body_md'] ?? ''),
                     $blocks,
                     $actor,
                     'Imported from bundle'
                 );
                 if (($item['status'] ?? '') === 'published') {
-                    $this->cms->publish((string) $item['slug'], $saved['revisionId'], $actor);
+                    $this->cms->publish($slug, $saved['revisionId'], $actor);
                 }
                 $itemsImported++;
             };
@@ -234,7 +254,7 @@ final class BundleImporter
         $normalized = str_replace('\\', '/', $name);
         return $normalized !== ''
             && !str_starts_with($normalized, '/')
-            && !str_contains($normalized, '../')
+            && preg_match('#(^|/)\.\.(/|$)#', $normalized) !== 1
             && !str_contains($normalized, "\0")
             && preg_match('/^[a-zA-Z0-9]:/', $normalized) !== 1;
     }

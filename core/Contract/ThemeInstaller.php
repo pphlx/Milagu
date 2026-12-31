@@ -49,11 +49,18 @@ final class ThemeInstaller
                 $norm = str_replace('\\', '/', $name);
                 if (
                     str_starts_with($norm, '/') ||
-                    str_contains($norm, '../') ||
+                    preg_match('#(^|/)\.\.(/|$)#', $norm) === 1 ||
                     str_contains($norm, "\0") ||
                     preg_match('/^[a-zA-Z]:/', $norm) === 1
                 ) {
                     return ['ok' => false, 'errors' => ['Archive failed path-traversal check: ' . $name]];
+                }
+                $opsys = 0;
+                $attr = 0;
+                if ($zip->getExternalAttributesIndex($i, $opsys, $attr) && $opsys === ZipArchive::OPSYS_UNIX) {
+                    if ((($attr >> 16) & 0170000) === 0120000) {
+                        return ['ok' => false, 'errors' => ['Archive contains disallowed symlink entry: ' . $name]];
+                    }
                 }
                 $stat = $zip->statIndex($i);
                 $totalSize += max(0, is_array($stat) ? (int) ($stat['size'] ?? 0) : 0);
@@ -106,7 +113,30 @@ final class ThemeInstaller
             return ['ok' => true, 'slug' => $slug, 'errors' => []];
         } finally {
             $zip->close();
+            $this->cleanupStageDir($stageDir);
         }
+    }
+
+    private function cleanupStageDir(string $dir): void
+    {
+        $tmpRoot = realpath(sys_get_temp_dir());
+        $stageReal = realpath($dir);
+        if ($tmpRoot === false || $stageReal === false || !str_starts_with($stageReal, $tmpRoot . DIRECTORY_SEPARATOR)) {
+            return;
+        }
+        $items = @scandir($stageReal) ?: [];
+        foreach ($items as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $stageReal . DIRECTORY_SEPARATOR . $entry;
+            if (is_link($path) || is_file($path)) {
+                @unlink($path);
+            } elseif (is_dir($path)) {
+                $this->cleanupStageDir($path);
+            }
+        }
+        @rmdir($stageReal);
     }
 
     private function copyDir(string $src, string $dst): void

@@ -12,6 +12,7 @@ final class IntegrityChecker
     public function __construct(
         private readonly string $coreDir,
         private readonly ?string $trustedPublicKey = null,
+        private readonly bool $requireVerifiedSignature = false,
     ) {
     }
 
@@ -179,12 +180,14 @@ final class IntegrityChecker
         }
 
         $filesClean = $modified === [] && $missing === [] && $added === [];
-        $sigOk = $sigValid !== false;
+        $sigMissingStrict = $this->requireVerifiedSignature && $sigValid !== true;
+        $sigOk = $sigValid !== false && !$sigMissingStrict;
         $clean = $filesClean && $sigOk;
         $algLabel = strtoupper($alg);
 
         $message = match (true) {
-            !$sigOk => "PQC/signature verification failed for {$algLabel} (ejected mode — auto-updates paused).",
+            $sigValid === false => "PQC/signature verification failed for {$algLabel} (ejected mode — auto-updates paused).",
+            $sigMissingStrict => "Strict signature verification required (REQUIRE_SIGNED_CORE=true), but {$algLabel} signature could not be verified on this host.",
             !$filesClean => 'Core files differ from signed manifest (ejected mode — auto-updates paused).',
             $sigValid === true && $isPqcAlg => "Core integrity & PQC {$algLabel} signature verified (managed mode).",
             $sigValid === true => "Core integrity & {$algLabel} signature verified (managed mode).",

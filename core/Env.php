@@ -28,10 +28,10 @@ final class Env
                     }
                     $key = trim(substr($trimmed, 0, $eqPos));
                     $val = trim(substr($trimmed, $eqPos + 1));
-                    if (
-                        (str_starts_with($val, '"') && str_ends_with($val, '"')) ||
-                        (str_starts_with($val, "'") && str_ends_with($val, "'"))
-                    ) {
+                    if (str_starts_with($val, '"') && str_ends_with($val, '"') && strlen($val) >= 2) {
+                        $val = substr($val, 1, -1);
+                        $val = str_replace(['\\"', '\\\\'], ['"', '\\'], $val);
+                    } elseif (str_starts_with($val, "'") && str_ends_with($val, "'") && strlen($val) >= 2) {
                         $val = substr($val, 1, -1);
                     }
                     if ($key !== '') {
