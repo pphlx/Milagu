@@ -56,9 +56,15 @@ final class CmsModule
         $router->get('/admin', fn (Request $r): Response => $this->adminDashboard());
         $router->get('/admin/themes', fn (Request $r): Response => $this->adminThemes());
         $router->post('/admin/themes/activate', fn (Request $r): Response => $this->handleActivateTheme($r));
+        $router->post('/admin/themes/tokens', fn (Request $r): Response => $this->handleSaveTokens($r));
         $router->get('/admin/content', fn (Request $r): Response => $this->adminContent());
+        $router->get('/admin/content/edit', fn (Request $r): Response => $this->adminEditContent($r));
         $router->post('/admin/content/save', fn (Request $r): Response => $this->handleSaveContent($r));
         $router->post('/admin/content/publish', fn (Request $r): Response => $this->handlePublishContent($r));
+        $router->post('/admin/content/rollback', fn (Request $r): Response => $this->handleRollbackContent($r));
+        $router->get('/admin/agents', fn (Request $r): Response => $this->adminAgents());
+        $router->post('/admin/agents/issue', fn (Request $r): Response => $this->handleIssueAgent($r));
+        $router->post('/admin/agents/revoke', fn (Request $r): Response => $this->handleRevokeAgent($r));
         $router->post('/admin/export', fn (Request $r): Response => $this->handleExport($r));
 
         // Catch-all CMS page slug
@@ -218,12 +224,142 @@ final class CmsModule
         if ($user === null) {
             return Response::redirect('/admin/login');
         }
+        $activeTheme = $this->repo->activeTheme();
+        $manifest = $this->themes->loadManifest($activeTheme);
+        $tokenDefs = is_array($manifest['tokens'] ?? null) ? $manifest['tokens'] : [];
+        $resolvedTokens = $this->themes->resolveTokens($activeTheme, $this->repo->tokenOverrides());
+        $exp = time() + 900;
+        $previews = [];
+        foreach ($this->themes->listThemes() as $t) {
+            $slug = (string) $t['slug'];
+            $sig = hash_hmac('sha256', "home|{$slug}|{$exp}", $this->previewSecret);
+            $previews[$slug] = '/_preview?' . http_build_query([
+                'slug' => 'home',
+                'theme' => $slug,
+                'exp' => (string) $exp,
+                'sig' => $sig,
+            ]);
+        }
+
         return Response::html(AdminViews::themes(
             user: $user,
             csrf: Csrf::token(),
             themes: $this->themes->listThemes(),
-            activeTheme: $this->repo->activeTheme(),
+            activeTheme: $activeTheme,
+            tokenDefs: $tokenDefs,
+            resolvedTokens: $resolvedTokens,
+            previewUrls: $previews,
         ));
+    }
+
+    private function handleSaveTokens(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $activeTheme = $this->repo->activeTheme();
+        $manifest = $this->themes->loadManifest($activeTheme);
+        $allowed = is_array($manifest['tokens'] ?? null) ? array_keys($manifest['tokens']) : [];
+        $updates = [];
+        foreach ($allowed as $key) {
+            if (array_key_exists('token_' . $key, $request->body)) {
+                $updates[$key] = trim((string) $request->body['token_' . $key]);
+            }
+        }
+        if ($updates !== []) {
+            $this->repo->saveTokenOverrides($updates);
+            $this->audit->record((string) $user['email'], 'theme.tokens_updated', $activeTheme, ['keys' => array_keys($updates)]);
+        }
+        return Response::redirect('/admin/themes');
+    }
+
+    private function adminEditContent(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        $slug = (string) ($request->query['slug'] ?? '');
+        $item = $this->repo->findBySlug($slug, true);
+        if ($item === null) {
+            return Response::redirect('/admin/content');
+        }
+        $exp = time() + 900;
+        $theme = $this->repo->activeTheme();
+        $sig = hash_hmac('sha256', "{$slug}|{$theme}|{$exp}", $this->previewSecret);
+        $previewUrl = '/_preview?' . http_build_query([
+            'slug' => $slug,
+            'theme' => $theme,
+            'exp' => (string) $exp,
+            'sig' => $sig,
+        ]);
+
+        return Response::html(AdminViews::editContent(
+            user: $user,
+            csrf: Csrf::token(),
+            item: $item,
+            revisions: $this->repo->listRevisions((int) $item['id']),
+            previewUrl: $previewUrl,
+        ));
+    }
+
+    private function handleRollbackContent(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $slug = (string) ($request->body['slug'] ?? '');
+        $revisionId = (int) ($request->body['revision_id'] ?? 0);
+        if ($slug !== '' && $revisionId > 0 && $this->repo->publish($slug, $revisionId, (string) $user['email'])) {
+            $this->audit->record((string) $user['email'], 'content.rollback', $slug, ['revisionId' => $revisionId]);
+        }
+        return Response::redirect('/admin/content/edit?slug=' . urlencode($slug));
+    }
+
+    private function adminAgents(?string $newToken = null): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        return Response::html(AdminViews::agents(
+            user: $user,
+            csrf: Csrf::token(),
+            keys: $this->auth->listAgentKeys(),
+            allScopes: Auth::AGENT_SCOPES,
+            newToken: $newToken,
+        ));
+    }
+
+    private function handleIssueAgent(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $label = trim((string) ($request->body['label'] ?? 'agent'));
+        $rawScopes = $request->body['scopes'] ?? [];
+        $scopes = is_array($rawScopes) ? array_values(array_map('strval', $rawScopes)) : [];
+        if ($label === '' || $scopes === []) {
+            return $this->adminAgents();
+        }
+        $issued = $this->auth->issueAgentKey($label, $scopes);
+        return $this->adminAgents($issued['token']);
+    }
+
+    private function handleRevokeAgent(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        if ($id > 0) {
+            $this->auth->revokeAgentKey($id, (string) $user['email']);
+        }
+        return Response::redirect('/admin/agents');
     }
 
     private function handleActivateTheme(Request $request): Response

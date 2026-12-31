@@ -159,4 +159,12 @@ final class Auth
         $this->db->execute('UPDATE agent_keys SET revoked = 1 WHERE id = ?', [$id]);
         $this->audit->record($actor, 'agent_key.revoked', (string) $id);
     }
+
+    /** @return list<array<string, mixed>> */
+    public function listAgentKeys(): array
+    {
+        return $this->db->fetchAll(
+            'SELECT id, label, scopes_json, expires_at, revoked, created_at FROM agent_keys ORDER BY id DESC'
+        );
+    }
 }

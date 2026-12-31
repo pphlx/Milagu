@@ -114,4 +114,103 @@ $checker = new IntegrityChecker($root . '/core');
 $hashes = $checker->computeHashes();
 assertTrue(isset($hashes['App.php']), 'IntegrityChecker hashes core/App.php');
 
+// 8. Installer detects fresh root and renders form with MySQL default
+$installer = new \Milagu\Core\Install\Installer($tmpDir . '/fresh');
+assertTrue(!$installer->isInstalled(), 'Installer reports uninstalled when site/.env missing');
+$installHtml = $installer->handle(new \Milagu\Core\Http\Request('GET', '/install', [], [], '', [], '127.0.0.1'));
+assertTrue($installHtml->status === 200 && str_contains($installHtml->body, 'MySQL / MariaDB'), 'Installer GET renders MySQL default');
+
+// 9. Revision history & rollback restores prior version
+$v1 = $repo->saveDraft('page', 'about', 'About v1', 'First body', [], 'alice', 'v1');
+$repo->publish('about', $v1['revisionId'], 'alice');
+$v2 = $repo->saveDraft('page', 'about', 'About v2', 'Second body', [], 'bob', 'v2');
+$repo->publish('about', $v2['revisionId'], 'bob');
+assertTrue(($repo->findBySlug('about')['title'] ?? '') === 'About v2', 'Latest published revision is v2');
+$repo->publish('about', $v1['revisionId'], 'alice');
+assertTrue(($repo->findBySlug('about')['title'] ?? '') === 'About v1', 'Rollback restores v1 cleanly');
+
+// 10. Theme token overrides appear in rendered HTML
+$repo->saveTokenOverrides(['accentColor' => '#e11d48']);
+$customCtx = new ViewContext(
+    site: ['name' => 'Test Site', 'tagline' => 'Tagline', 'version' => '1.0.0'],
+    tokens: $themes->resolveTokens('editorial', $repo->tokenOverrides()),
+    menus: [],
+    page: $home,
+    items: [],
+    user: null,
+    csrf: 'test-csrf',
+    routes: ['home' => '/', 'blog' => '/blog', 'admin' => '/admin', 'login' => '/admin/login', 'logout' => '/admin/logout'],
+    assets: ['css' => [], 'js' => []],
+    themeSlug: 'editorial',
+);
+assertTrue(str_contains($themes->render('editorial', 'home', $customCtx), '#e11d48'), 'Theme token override renders into :root');
+
+// 11. DeployReceiver HMAC check, replay protection, atomic pointer swap
+$deployDir = $tmpDir . '/releases';
+$secret = 'test-deploy-secret-123456';
+$deploy = new \Milagu\Core\Http\DeployReceiver($deployDir, $secret, 5, $audit);
+
+$badReq = new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], '{}', [
+    'x-milagu-signature-256' => 'sha256=deadbeef',
+    'x-milagu-timestamp' => (string) time(),
+    'x-milagu-nonce' => 'nonce-bad',
+], '127.0.0.1');
+assertTrue($deploy->handle($badReq)->status === 401, 'DeployReceiver rejects invalid HMAC');
+
+$zipPath = $tmpDir . '/rel.zip';
+$zip = new ZipArchive();
+$zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$zip->addFromString('hello.txt', 'release-one');
+$zip->close();
+$zipBytes = (string) file_get_contents($zipPath);
+$payloadJson = (string) json_encode([
+    'releaseId' => 'r1-test',
+    'commit' => 'abc1234',
+    'sha256' => hash('sha256', $zipBytes),
+    'archiveBase64' => base64_encode($zipBytes),
+]);
+$ts = (string) time();
+$nonce = 'nonce-ok-1';
+$sig = hash_hmac('sha256', "{$ts}.{$nonce}.{$payloadJson}", $secret);
+$okReq = new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], $payloadJson, [
+    'x-milagu-signature-256' => 'sha256=' . $sig,
+    'x-milagu-timestamp' => $ts,
+    'x-milagu-nonce' => $nonce,
+], '127.0.0.1');
+assertTrue($deploy->handle($okReq)->status === 200, 'DeployReceiver accepts valid signed release');
+assertTrue($deploy->activeRelease() === 'r1-test', 'DeployReceiver atomically activates r1-test');
+assertTrue($deploy->handle($okReq)->status === 409, 'DeployReceiver blocks replayed nonce');
+
+// 12. AgentController end-to-end scoped workflow
+$agentKey = $auth->issueAgentKey('smoke-agent', ['schema:read', 'draft:write', 'publish:approve']);
+$agent = new \Milagu\Core\Api\AgentController('1.0.0', $auth, $repo, $themes, $checker, $deploy, $audit, 'prev-secret');
+$mcpRes = $agent->mcpDescriptor(new \Milagu\Core\Http\Request('GET', '/.well-known/milagu-mcp.json', [], [], '', [], '127.0.0.1'));
+assertTrue($mcpRes->status === 200 && str_contains($mcpRes->body, 'upsert_draft'), 'MCP descriptor advertises agent tools');
+
+$siteRes = $agent->inspectSite(new \Milagu\Core\Http\Request('GET', '/api/v1/agent/site', [], [], '', [
+    'authorization' => 'Bearer ' . $agentKey['token'],
+], '127.0.0.1'));
+assertTrue($siteRes->status === 200 && str_contains($siteRes->body, '"activeTheme":"editorial"'), 'Agent inspect_site returns active theme');
+
+$draftRes = $agent->upsertDraft(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/draft', [], [
+    'slug' => 'agent-page',
+    'title' => 'Created by Agent',
+    'collection' => 'page',
+    'body_md' => 'Hello from agent',
+    'blocks' => [['type' => 'hero', 'data' => ['heading' => 'Agent Hero', 'subheading' => 'Validated']]],
+], '', ['authorization' => 'Bearer ' . $agentKey['token']], '127.0.0.1'));
+assertTrue($draftRes->status === 201, 'Agent upsert_draft validates block schema and creates draft');
+
+$badBlockRes = $agent->upsertDraft(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/draft', [], [
+    'slug' => 'bad-page',
+    'title' => 'Bad',
+    'blocks' => [['type' => 'hero', 'data' => ['heading' => '']]],
+], '', ['authorization' => 'Bearer ' . $agentKey['token']], '127.0.0.1'));
+assertTrue($badBlockRes->status === 422, 'Agent upsert_draft rejects invalid block schema');
+
+$pubRes = $agent->publish(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/publish', [], [
+    'slug' => 'agent-page',
+], '', ['authorization' => 'Bearer ' . $agentKey['token']], '127.0.0.1'));
+assertTrue($pubRes->status === 200 && $repo->findBySlug('agent-page') !== null, 'Agent publish promotes draft live');
+
 echo "ALL SMOKE TESTS PASSED\n";
