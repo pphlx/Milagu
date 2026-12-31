@@ -266,4 +266,40 @@ $repo->addMenuItem('header', 'Docs', '/docs', 5);
 $headerLabels = array_column($repo->menus()['header'] ?? [], 'label');
 assertTrue(in_array('Docs', $headerLabels, true), 'Menu item added to header slot');
 
+// 17. PPHLX-compiled Admin UI views render cleanly with zero warnings
+$loginHtml = \Milagu\Modules\Cms\AdminViews::login('csrf-tok', '');
+assertTrue(str_contains($loginHtml, 'mlg-auth-card') && str_contains($loginHtml, '/admin-assets/admin.css'), 'PPHLX login view renders');
+$dashHtml = \Milagu\Modules\Cms\AdminViews::dashboard(
+    ['name' => 'Admin', 'email' => 'test@gmail.com'],
+    'csrf-tok',
+    ['ok' => true, 'current' => '8.6.1', 'message' => 'Patched'],
+    ['mode' => 'managed', 'message' => 'Verified'],
+    'editorial',
+    [],
+    null,
+    [['ts' => '2026-12-31T14:10:44+00:00', 'actor' => 'test@gmail.com', 'action' => 'auth.login_ok', 'target' => '']],
+);
+assertTrue(str_contains($dashHtml, 'mlg-sidebar') && str_contains($dashHtml, 'auth.login_ok'), 'PPHLX dashboard view renders sidebar & audit log');
+
+// 18. Rock-solid Admin essentials: SEO fields, search/filter, unpublish, delete, users & password change
+$repo->updateSeo('agent-page', 'Short summary', 'Meta desc for SEO');
+$seoItem = $repo->findBySlug('agent-page', true);
+assertTrue(($seoItem['excerpt'] ?? '') === 'Short summary' && ($seoItem['meta_description'] ?? '') === 'Meta desc for SEO', 'SEO fields persisted');
+assertTrue(count($repo->listItems(null, null, 'agent-page')) === 1, 'Content search finds agent-page');
+assertTrue($repo->unpublish('agent-page') && $repo->findBySlug('agent-page') === null, 'Unpublish hides item from public');
+assertTrue($repo->deleteItem('agent-page') && $repo->findBySlug('agent-page', true) === null, 'Delete removes item & revisions');
+assertTrue($media->delete((int) ($stored['id'] ?? 0)), 'MediaManager deletes file & DB record');
+
+$uid1 = $auth->createUser('owner@example.com', 'StrongPass123!', 'Owner', 'admin');
+$uid2 = $auth->createUser('editor@example.com', 'EditorPass123!', 'Editor', 'editor');
+assertTrue(count($auth->listUsers()) === 2, 'Auth lists team users');
+assertTrue($auth->changePassword($uid1, 'StrongPass123!', 'NewStrongPass99!', 'owner@example.com'), 'Password change succeeds with valid current password');
+assertTrue(!$auth->changePassword($uid1, 'WrongPass', 'AnotherPass99!', 'owner@example.com'), 'Password change rejects wrong current password');
+assertTrue(!$auth->deleteUser($uid1, $uid1, 'owner@example.com'), 'Cannot delete active self user');
+assertTrue($auth->deleteUser($uid2, $uid1, 'owner@example.com'), 'Admin can delete other user');
+
+$usersHtml = \Milagu\Modules\Cms\AdminViews::users(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', $auth->listUsers());
+$settingsHtml = \Milagu\Modules\Cms\AdminViews::settings(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', ['site_name' => 'Milagu', 'site_tagline' => 'Fast']);
+assertTrue(str_contains($usersHtml, 'owner@example.com') && str_contains($settingsHtml, 'Change Password'), 'PPHLX users & settings views render');
+
 echo "ALL SMOKE TESTS PASSED\n";

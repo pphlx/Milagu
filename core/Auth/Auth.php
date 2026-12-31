@@ -167,4 +167,39 @@ final class Auth
             'SELECT id, label, scopes_json, expires_at, revoked, created_at FROM agent_keys ORDER BY id DESC'
         );
     }
+
+    /** @return list<array<string, mixed>> */
+    public function listUsers(): array
+    {
+        return $this->db->fetchAll(
+            'SELECT id, email, name, role, created_at FROM users ORDER BY id ASC'
+        );
+    }
+
+    public function deleteUser(int $id, int $actingUserId, string $actor): bool
+    {
+        if ($id <= 0 || $id === $actingUserId) {
+            return false;
+        }
+        $affected = $this->db->execute('DELETE FROM users WHERE id = ?', [$id]);
+        if ($affected > 0) {
+            $this->audit->record($actor, 'user.deleted', (string) $id);
+            return true;
+        }
+        return false;
+    }
+
+    public function changePassword(int $userId, string $currentPassword, string $newPassword, string $actor): bool
+    {
+        if (strlen($newPassword) < 10) {
+            return false;
+        }
+        $row = $this->db->fetchOne('SELECT password_hash FROM users WHERE id = ?', [$userId]);
+        if ($row === null || !password_verify($currentPassword, (string) $row['password_hash'])) {
+            return false;
+        }
+        $this->db->execute('UPDATE users SET password_hash = ? WHERE id = ?', [self::hashPassword($newPassword), $userId]);
+        $this->audit->record($actor, 'auth.password_changed', (string) $userId);
+        return true;
+    }
 }

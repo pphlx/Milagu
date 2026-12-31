@@ -135,6 +135,21 @@ final class MediaManager
         return is_file($path) ? $path : null;
     }
 
+    public function delete(int $id): bool
+    {
+        $row = $this->db->fetchOne('SELECT id, path FROM media WHERE id = ?', [$id]);
+        if ($row === null) {
+            return false;
+        }
+        $storedName = basename((string) ($row['path'] ?? ''));
+        $safePath = $this->resolveSafePath($storedName);
+        if ($safePath !== null) {
+            @unlink($safePath);
+        }
+        $this->db->execute('DELETE FROM media WHERE id = ?', [$id]);
+        return true;
+    }
+
     private function ensureUploadsProtected(): void
     {
         if (!is_dir($this->uploadsDir)) {

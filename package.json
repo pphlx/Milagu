@@ -1,0 +1,11 @@
+{
+  "name": "milagu",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Milagu — Modular PHP Web Application Platform powered by PPHLX",
+  "scripts": {
+    "dev": "pphlx dev",
+    "build": "pphlx build",
+    "test": "php tests/smoke.php"
+  }
+}

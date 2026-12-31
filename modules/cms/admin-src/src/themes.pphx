@@ -1,0 +1,87 @@
+@import AdminLayout from './layouts/AdminLayout.pphx'
+
+<AdminLayout>
+  <div class="mlg-page-head">
+    <div>
+      <h1 class="mlg-page-title">Themes</h1>
+      <p class="mlg-page-desc">Zero-breakage Contract v1 themes. Preview or swap instantly with zero content loss.</p>
+    </div>
+  </div>
+
+  <div class="mlg-grid-3" style="margin-bottom:20px">
+    {| foreach (($themes ?? []) as $t): |}
+      <div class="mlg-card mlg-theme-card">
+        <div class="mlg-theme-swatch" style="background:{|= ($t['slug'] ?? '') === 'minimal' ? '#090d16' : '#fafaf9' |};color:{|= ($t['slug'] ?? '') === 'minimal' ? '#e2e8f0' : '#1c1917' |}">
+          <div class="mlg-swatch-bar" style="background:{|= ($t['slug'] ?? '') === 'minimal' ? '#38bdf8' : '#b45309' |}"></div>
+          <div class="mlg-swatch-lines">
+            <span class="mlg-swatch-line" style="width:30%"></span>
+            <span class="mlg-swatch-line" style="width:45%"></span>
+            <span class="mlg-swatch-line" style="width:18%"></span>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <h3 style="margin:0;font-size:15px">{|= htmlspecialchars((string)$t['name'], ENT_QUOTES, 'UTF-8') |}</h3>
+            <span class="mlg-badge plain slate">v{|= htmlspecialchars((string)$t['version'], ENT_QUOTES, 'UTF-8') |}</span>
+          </div>
+          <p class="mlg-muted" style="margin:6px 0 0">{|= htmlspecialchars((string)($t['description'] ?? ''), ENT_QUOTES, 'UTF-8') |}</p>
+        </div>
+        <div class="mlg-theme-actions">
+          {| if (($t['slug'] ?? '') === $activeTheme): |}
+            <span class="mlg-badge emerald">Active</span>
+          {| else: |}
+            <form method="post" action="/admin/themes/activate" style="display:inline">
+              <input type="hidden" name="_csrf" value="{|= htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8') |}">
+              <input type="hidden" name="slug" value="{|= htmlspecialchars((string)$t['slug'], ENT_QUOTES, 'UTF-8') |}">
+              <button class="mlg-btn mlg-btn-primary mlg-btn-sm" type="submit">Activate</button>
+            </form>
+          {| endif; |}
+          {| if (isset($previewUrls[$t['slug']])): |}
+            <a class="mlg-btn mlg-btn-secondary mlg-btn-sm" href="{|= htmlspecialchars((string)$previewUrls[$t['slug']], ENT_QUOTES, 'UTF-8') |}" target="_blank" rel="noopener">Preview &nearr;</a>
+          {| endif; |}
+        </div>
+      </div>
+    {| endforeach; |}
+  </div>
+
+  <div class="mlg-grid-2">
+    {| if (!empty($tokenDefs)): |}
+      <div class="mlg-card">
+        <div class="mlg-card-head">
+          <div>
+            <h2 class="mlg-card-title">Brand Tokens</h2>
+            <p class="mlg-card-sub">Live overrides for <strong>{|= htmlspecialchars((string)$activeTheme, ENT_QUOTES, 'UTF-8') |}</strong>.</p>
+          </div>
+        </div>
+        <form method="post" action="/admin/themes/tokens">
+          <input type="hidden" name="_csrf" value="{|= htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8') |}">
+          <div class="mlg-grid-3" style="margin-bottom:14px">
+            {| foreach ($tokenDefs as $key => $def): |}
+              <label class="mlg-field" style="margin:0">
+                <span class="mlg-field-label">{|= htmlspecialchars((string)($def['label'] ?? $key), ENT_QUOTES, 'UTF-8') |}</span>
+                <input class="{|= ($def['type'] ?? '') === 'color' ? 'mlg-color' : 'mlg-input' |}" type="{|= ($def['type'] ?? '') === 'color' ? 'color' : 'text' |}" name="token_{|= htmlspecialchars((string)$key, ENT_QUOTES, 'UTF-8') |}" value="{|= htmlspecialchars((string)($resolvedTokens[$key] ?? ($def['default'] ?? '')), ENT_QUOTES, 'UTF-8') |}">
+              </label>
+            {| endforeach; |}
+          </div>
+          <button class="mlg-btn mlg-btn-primary" type="submit">Save Tokens</button>
+        </form>
+      </div>
+    {| endif; |}
+
+    <div class="mlg-card">
+      <div class="mlg-card-head">
+        <div>
+          <h2 class="mlg-card-title">Install Theme Pack (.zip)</h2>
+          <p class="mlg-card-sub">Validates <code class="inline">theme.json</code> against Contract v1 before installing.</p>
+        </div>
+      </div>
+      <form method="post" action="/admin/themes/upload" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{|= htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8') |}">
+        <div class="mlg-dropzone">
+          <input type="file" name="theme_zip" accept=".zip" required>
+          <button class="mlg-btn mlg-btn-primary" type="submit">Install</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</AdminLayout>

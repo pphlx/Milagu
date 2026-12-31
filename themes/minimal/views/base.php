@@ -11,18 +11,29 @@
   <?php endforeach; ?>
 </head>
 <body>
-  <header class="bar">
-    <a class="logo" href="<?= $ctx->e($ctx->routes['home']) ?>">&gt;_ <?= $ctx->e($ctx->site['name']) ?></a>
-    <nav>
-      <?php foreach ($ctx->menu('header') as $item): ?>
-        <a href="<?= $ctx->e($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
-      <?php endforeach; ?>
-    </nav>
+  <div class="mn-glow" aria-hidden="true"></div>
+  <header class="mn-header">
+    <div class="mn-header-inner">
+      <a class="mn-logo" href="<?= $ctx->e($ctx->routes['home']) ?>">
+        <span class="mn-prompt">&gt;_</span>
+        <span><?= $ctx->e($ctx->site['name']) ?></span>
+      </a>
+      <nav class="mn-nav">
+        <?php foreach ($ctx->menu('header') as $item): ?>
+          <a href="<?= $ctx->e($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
+        <?php endforeach; ?>
+      </nav>
+    </div>
   </header>
-  <main class="wrap"><?= $contentHtml ?></main>
-  <footer class="foot">
-    <span>Theme: Minimal</span>
-    <span>Built on Milagu</span>
+  <main class="mn-main"><?= $contentHtml ?></main>
+  <footer class="mn-footer">
+    <div class="mn-footer-inner">
+      <span class="mn-muted"><?= $ctx->e($ctx->site['name']) ?></span>
+      <div class="mn-footer-meta">
+        <span class="mn-pill">Minimal Theme</span>
+        <span class="mn-muted">Built on Milagu</span>
+      </div>
+    </div>
   </footer>
 </body>
 </html>

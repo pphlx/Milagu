@@ -106,17 +106,23 @@ final class CmsRepository
     }
 
     /** @return list<array<string, mixed>> */
-    public function listItems(?string $collection = null, ?string $status = null): array
+    public function listItems(?string $collection = null, ?string $status = null, ?string $search = null): array
     {
-        $sql = 'SELECT id, collection, slug, title, body_md, blocks_json, status, active_revision_id, updated_at, published_at FROM content_items WHERE 1=1';
+        $sql = 'SELECT id, collection, slug, title, body_md, blocks_json, excerpt, meta_description, status, active_revision_id, updated_at, published_at FROM content_items WHERE 1=1';
         $params = [];
-        if ($collection !== null) {
+        if ($collection !== null && $collection !== '') {
             $sql .= ' AND collection = ?';
             $params[] = $collection;
         }
-        if ($status !== null) {
+        if ($status !== null && $status !== '') {
             $sql .= ' AND status = ?';
             $params[] = $status;
+        }
+        if ($search !== null && trim($search) !== '') {
+            $like = '%' . trim($search) . '%';
+            $sql .= ' AND (title LIKE ? OR slug LIKE ?)';
+            $params[] = $like;
+            $params[] = $like;
         }
         $sql .= ' ORDER BY updated_at DESC, id DESC';
 
@@ -131,7 +137,7 @@ final class CmsRepository
     /** @return array<string, mixed>|null */
     public function findBySlug(string $slug, bool $includeDrafts = false): ?array
     {
-        $sql = 'SELECT id, collection, slug, title, body_md, blocks_json, status, active_revision_id, updated_at, published_at FROM content_items WHERE slug = ?';
+        $sql = 'SELECT id, collection, slug, title, body_md, blocks_json, excerpt, meta_description, status, active_revision_id, updated_at, published_at FROM content_items WHERE slug = ?';
         $params = [$slug];
         if (!$includeDrafts) {
             $sql .= " AND status = 'published'";
@@ -143,6 +149,175 @@ final class CmsRepository
         $decoded = json_decode((string) ($row['blocks_json'] ?? '[]'), true);
         $row['blocks'] = is_array($decoded) ? $decoded : [];
         return $row;
+    }
+
+    /**
+     * Slim paginated listing omitting body_md & blocks_json for low-memory Admin / Archive views.
+     *
+     * @return array{items: list<array<string, mixed>>, total: int, limit: int, offset: int}
+     */
+    public function listSummaries(
+        ?string $collection = null,
+        ?string $status = null,
+        ?string $search = null,
+        int $limit = 50,
+        int $offset = 0,
+    ): array {
+        $limit = max(1, min($limit, 200));
+        $offset = max(0, $offset);
+
+        $where = ' WHERE 1=1';
+        $params = [];
+        if ($collection !== null && $collection !== '') {
+            $where .= ' AND collection = ?';
+            $params[] = $collection;
+        }
+        if ($status !== null && $status !== '') {
+            $where .= ' AND status = ?';
+            $params[] = $status;
+        }
+        if ($search !== null && trim($search) !== '') {
+            $like = '%' . trim($search) . '%';
+            $where .= ' AND (title LIKE ? OR slug LIKE ?)';
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        $countRow = $this->db->fetchOne('SELECT COUNT(*) AS cnt FROM content_items' . $where, $params);
+        $total = $countRow !== null ? (int) $countRow['cnt'] : 0;
+
+        $sql = 'SELECT id, collection, slug, title, excerpt, status, active_revision_id, updated_at, published_at FROM content_items'
+            . $where
+            . ' ORDER BY updated_at DESC, id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+
+        return [
+            'items' => $this->db->fetchAll($sql, $params),
+            'total' => $total,
+            'limit' => $limit,
+            'offset' => $offset,
+        ];
+    }
+
+    /**
+     * Keyset (cursor) pagination — constant-time even on page 10,000 of a 500k-row table.
+     * Cursor format: base64url("updated_at|id").
+     *
+     * @return array{items: list<array<string, mixed>>, nextCursor: ?string, hasMore: bool}
+     */
+    public function listSummariesCursor(
+        ?string $collection = null,
+        ?string $status = null,
+        ?string $search = null,
+        int $limit = 50,
+        ?string $cursor = null,
+        bool $includeBody = false,
+    ): array {
+        $limit = max(1, min($limit, 500));
+        $fetchLimit = $limit + 1;
+
+        $where = ' WHERE 1=1';
+        $params = [];
+        if ($collection !== null && $collection !== '') {
+            $where .= ' AND collection = ?';
+            $params[] = $collection;
+        }
+        if ($status !== null && $status !== '') {
+            $where .= ' AND status = ?';
+            $params[] = $status;
+        }
+        if ($search !== null && trim($search) !== '') {
+            $like = '%' . trim($search) . '%';
+            $where .= ' AND (title LIKE ? OR slug LIKE ?)';
+            $params[] = $like;
+            $params[] = $like;
+        }
+
+        if ($cursor !== null && $cursor !== '') {
+            $decoded = base64_decode(strtr($cursor, '-_', '+/'), true);
+            if (is_string($decoded) && str_contains($decoded, '|')) {
+                [$curTs, $curId] = explode('|', $decoded, 2);
+                if ($curTs !== '' && ctype_digit($curId)) {
+                    $where .= ' AND (updated_at, id) < (?, ?)';
+                    $params[] = $curTs;
+                    $params[] = (int) $curId;
+                }
+            }
+        }
+
+        $cols = $includeBody
+            ? 'id, collection, slug, title, body_md, blocks_json, excerpt, meta_description, status, active_revision_id, updated_at, published_at'
+            : 'id, collection, slug, title, excerpt, status, active_revision_id, updated_at, published_at';
+
+        $sql = "SELECT {$cols} FROM content_items" . $where . ' ORDER BY updated_at DESC, id DESC LIMIT ' . $fetchLimit;
+        $rows = $this->db->fetchAll($sql, $params);
+        $hasMore = count($rows) > $limit;
+        if ($hasMore) {
+            array_pop($rows);
+        }
+
+        $nextCursor = null;
+        if ($hasMore && $rows !== []) {
+            $last = $rows[count($rows) - 1];
+            $nextCursor = rtrim(strtr(base64_encode(((string) $last['updated_at']) . '|' . ((string) $last['id'])), '+/', '-_'), '=');
+        }
+
+        if ($includeBody) {
+            foreach ($rows as &$row) {
+                $decoded = json_decode((string) ($row['blocks_json'] ?? '[]'), true);
+                $row['blocks'] = is_array($decoded) ? $decoded : [];
+            }
+        }
+
+        return [
+            'items' => $rows,
+            'nextCursor' => $nextCursor,
+            'hasMore' => $hasMore,
+        ];
+    }
+
+    public function unpublish(string $slug): bool
+    {
+        $item = $this->findBySlug($slug, true);
+        if ($item === null) {
+            return false;
+        }
+        $affected = $this->db->execute(
+            "UPDATE content_items SET status = 'draft', updated_at = ? WHERE slug = ?",
+            [gmdate('c'), $slug]
+        );
+        if ($affected > 0) {
+            $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
+            return true;
+        }
+        return false;
+    }
+
+    public function deleteItem(string $slug): bool
+    {
+        $item = $this->findBySlug($slug, true);
+        if ($item === null) {
+            return false;
+        }
+        $contentId = (int) $item['id'];
+        $collection = (string) $item['collection'];
+        $this->db->transaction(function (Database $db) use ($contentId): void {
+            $db->execute('DELETE FROM content_revisions WHERE content_id = ?', [$contentId]);
+            $db->execute('DELETE FROM content_items WHERE id = ?', [$contentId]);
+        });
+        $this->cache->forgetContent($this->activeTheme(), $slug, $collection);
+        return true;
+    }
+
+    public function updateSeo(string $slug, string $excerpt, string $metaDescription): void
+    {
+        $item = $this->findBySlug($slug, true);
+        $this->db->execute(
+            'UPDATE content_items SET excerpt = ?, meta_description = ?, updated_at = ? WHERE slug = ?',
+            [trim($excerpt), mb_substr(trim($metaDescription), 0, 255), gmdate('c'), $slug]
+        );
+        if ($item !== null) {
+            $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
+        }
     }
 
     /** @return list<array<string, mixed>> */
@@ -238,7 +413,7 @@ final class CmsRepository
             ]
         );
 
-        $this->cache->flush();
+        $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
         return true;
     }
 

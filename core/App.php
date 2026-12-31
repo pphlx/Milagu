@@ -95,6 +95,29 @@ final class App
             return $deploy->handle($r);
         });
 
+        // Serve PPHLX-compiled admin console static assets safely.
+        $router->get('/admin-assets/{file}', function (Request $r) use ($rootDir): Response {
+            $file = (string) ($r->params['file'] ?? '');
+            if (preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1) {
+                return Response::text('Not found', 404);
+            }
+            $path = $rootDir . '/modules/cms/views/admin/assets/' . $file;
+            if (!is_file($path)) {
+                return Response::text('Not found', 404);
+            }
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            $mime = match ($ext) {
+                'css' => 'text/css; charset=UTF-8',
+                'js' => 'application/javascript; charset=UTF-8',
+                'svg' => 'image/svg+xml',
+                default => 'application/octet-stream',
+            };
+            return new Response((string) file_get_contents($path), 200, [
+                'Content-Type' => $mime,
+                'Cache-Control' => 'no-cache',
+            ]);
+        });
+
         // Serve theme static assets safely from themes/<slug>/assets/<file>
         $router->get('/theme-assets/{slug}/{file}', function (Request $r) use ($themes): Response {
             $slug = (string) ($r->params['slug'] ?? '');

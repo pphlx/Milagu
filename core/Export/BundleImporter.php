@@ -72,8 +72,9 @@ final class BundleImporter
                 return ['ok' => false, 'itemsImported' => 0, 'mediaImported' => 0, 'settingsImported' => 0, 'errors' => ['Missing or invalid data/cms.json.']];
             }
 
-            $items = is_array($data['items'] ?? null) ? $data['items'] : [];
             $settings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
+            $hasJsonl = $zip->locateName('data/items.jsonl') !== false;
+            $legacyItems = is_array($data['items'] ?? null) ? $data['items'] : [];
             $mediaEntries = [];
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = (string) $zip->getNameIndex($i);
@@ -83,9 +84,10 @@ final class BundleImporter
             }
 
             if ($dryRun) {
+                $count = $hasJsonl ? (int) ($data['itemCount'] ?? 0) : count($legacyItems);
                 return [
                     'ok' => true,
-                    'itemsImported' => count($items),
+                    'itemsImported' => $count,
                     'mediaImported' => count($mediaEntries),
                     'settingsImported' => count($settings),
                     'errors' => [],
@@ -99,9 +101,9 @@ final class BundleImporter
             }
 
             $itemsImported = 0;
-            foreach ($items as $item) {
-                if (!is_array($item) || !isset($item['slug'], $item['title'])) {
-                    continue;
+            $importOne = function (array $item) use ($actor, &$itemsImported): void {
+                if (!isset($item['slug'], $item['title'])) {
+                    return;
                 }
                 $blocks = is_array($item['blocks'] ?? null) ? $item['blocks'] : [];
                 $saved = $this->cms->saveDraft(
@@ -117,6 +119,29 @@ final class BundleImporter
                     $this->cms->publish((string) $item['slug'], $saved['revisionId'], $actor);
                 }
                 $itemsImported++;
+            };
+
+            if ($hasJsonl) {
+                $stream = $zip->getStream('data/items.jsonl');
+                if (is_resource($stream)) {
+                    while (($line = fgets($stream)) !== false) {
+                        $line = trim($line);
+                        if ($line === '') {
+                            continue;
+                        }
+                        $decoded = json_decode($line, true);
+                        if (is_array($decoded)) {
+                            $importOne($decoded);
+                        }
+                    }
+                    fclose($stream);
+                }
+            } else {
+                foreach ($legacyItems as $item) {
+                    if (is_array($item)) {
+                        $importOne($item);
+                    }
+                }
             }
 
             $mediaImported = 0;

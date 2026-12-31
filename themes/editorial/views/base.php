@@ -11,18 +11,37 @@
   <?php endforeach; ?>
 </head>
 <body>
-  <header class="site-header">
-    <a class="brand" href="<?= $ctx->e($ctx->routes['home']) ?>"><?= $ctx->e($ctx->site['name']) ?></a>
-    <nav>
-      <?php foreach ($ctx->menu('header') as $item): ?>
-        <a href="<?= $ctx->e($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
-      <?php endforeach; ?>
-    </nav>
+  <header class="ed-header">
+    <div class="ed-header-inner">
+      <a class="ed-brand" href="<?= $ctx->e($ctx->routes['home']) ?>">
+        <span class="ed-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect width="24" height="24" rx="7" fill="var(--accent)"/>
+            <circle cx="12" cy="12" r="4.2" fill="#fff" fill-opacity="0.25"/>
+            <circle cx="12" cy="12" r="2.7" fill="#fff"/>
+          </svg>
+        </span>
+        <span><?= $ctx->e($ctx->site['name']) ?></span>
+      </a>
+      <nav class="ed-nav">
+        <?php foreach ($ctx->menu('header') as $item): ?>
+          <a href="<?= $ctx->e($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
+        <?php endforeach; ?>
+      </nav>
+    </div>
   </header>
-  <main class="container"><?= $contentHtml ?></main>
-  <footer class="site-footer">
-    <span><?= $ctx->e($ctx->site['name']) ?></span>
-    <span>Theme: Editorial · Built on Milagu</span>
+  <main class="ed-main"><?= $contentHtml ?></main>
+  <footer class="ed-footer">
+    <div class="ed-footer-inner">
+      <div class="ed-footer-brand">
+        <strong><?= $ctx->e($ctx->site['name']) ?></strong>
+        <span class="ed-muted"><?= $ctx->e($ctx->site['tagline'] ?? '') ?></span>
+      </div>
+      <div class="ed-footer-meta">
+        <span class="ed-pill">Editorial Theme</span>
+        <span class="ed-muted">Powered by Milagu</span>
+      </div>
+    </div>
   </footer>
 </body>
 </html>

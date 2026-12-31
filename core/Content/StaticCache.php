@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Milagu\Core\Content;
 
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+
 /**
- * File-backed static HTML cache for public routes.
- * Invalidated immediately on publish, rollback, or theme switch.
+ * 2-level sharded file-backed static HTML cache (cache/ab/cd/<sha256>.html).
+ * Spreads 500,000+ pages across 65,536 buckets (~7-8 files/dir) so ext4/NTFS
+ * directory lookups stay constant-time.
  */
 final class StaticCache
 {
@@ -26,10 +30,11 @@ final class StaticCache
 
     public function put(string $key, string $html): void
     {
-        if (!is_dir($this->cacheDir)) {
-            @mkdir($this->cacheDir, 0750, true);
-        }
         $path = $this->pathFor($key);
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
         $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
         file_put_contents($tmp, $html, LOCK_EX);
         rename($tmp, $path);
@@ -43,15 +48,52 @@ final class StaticCache
         }
     }
 
+    /**
+     * Targeted invalidation: removes only the affected page/post cache key
+     * (and blog archive for posts) instead of flushing all cached pages.
+     */
+    public function forgetContent(string $themeSlug, string $slug, string $collection): void
+    {
+        $layout = $slug === 'home' ? 'home' : ($collection === 'post' ? 'post' : 'page');
+        $this->forget("{$themeSlug}:{$layout}:{$slug}");
+        $this->forget("{$themeSlug}:page:{$slug}");
+        $this->forget("{$themeSlug}:post:{$slug}");
+        if ($collection === 'post') {
+            $this->forget("{$themeSlug}:archive:blog");
+        }
+    }
+
+    public function count(): int
+    {
+        if (!is_dir($this->cacheDir)) {
+            return 0;
+        }
+        $count = 0;
+        $it = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($this->cacheDir, RecursiveDirectoryIterator::SKIP_DOTS)
+        );
+        foreach ($it as $fileInfo) {
+            if ($fileInfo->isFile() && str_ends_with($fileInfo->getFilename(), '.html')) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
     public function flush(): int
     {
         if (!is_dir($this->cacheDir)) {
             return 0;
         }
         $count = 0;
-        foreach (glob(rtrim($this->cacheDir, '\\/') . '/*.html') ?: [] as $file) {
-            if (is_file($file) && @unlink($file)) {
-                $count++;
+        $it = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($this->cacheDir, RecursiveDirectoryIterator::SKIP_DOTS)
+        );
+        foreach ($it as $fileInfo) {
+            if ($fileInfo->isFile() && str_ends_with($fileInfo->getFilename(), '.html')) {
+                if (@unlink($fileInfo->getPathname())) {
+                    $count++;
+                }
             }
         }
         return $count;
@@ -59,6 +101,10 @@ final class StaticCache
 
     private function pathFor(string $key): string
     {
-        return rtrim($this->cacheDir, '\\/') . '/' . hash('sha256', $key) . '.html';
+        $hash = hash('sha256', $key);
+        return rtrim($this->cacheDir, '\\/')
+            . '/' . substr($hash, 0, 2)
+            . '/' . substr($hash, 2, 2)
+            . '/' . $hash . '.html';
     }
 }

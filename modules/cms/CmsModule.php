@@ -15,6 +15,7 @@ use Milagu\Core\Export\BundleExporter;
 use Milagu\Core\Export\BundleImporter;
 use Milagu\Core\Http\Csrf;
 use Milagu\Core\Http\DeployReceiver;
+use Milagu\Core\Http\Flash;
 use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
@@ -64,21 +65,30 @@ final class CmsModule
         $router->post('/admin/themes/activate', fn (Request $r): Response => $this->handleActivateTheme($r));
         $router->post('/admin/themes/tokens', fn (Request $r): Response => $this->handleSaveTokens($r));
         $router->post('/admin/themes/upload', fn (Request $r): Response => $this->handleUploadTheme($r));
-        $router->get('/admin/content', fn (Request $r): Response => $this->adminContent());
+        $router->get('/admin/content', fn (Request $r): Response => $this->adminContent($r));
         $router->get('/admin/content/edit', fn (Request $r): Response => $this->adminEditContent($r));
         $router->post('/admin/content/save', fn (Request $r): Response => $this->handleSaveContent($r));
         $router->post('/admin/content/publish', fn (Request $r): Response => $this->handlePublishContent($r));
+        $router->post('/admin/content/unpublish', fn (Request $r): Response => $this->handleUnpublishContent($r));
+        $router->post('/admin/content/delete', fn (Request $r): Response => $this->handleDeleteContent($r));
         $router->post('/admin/content/rollback', fn (Request $r): Response => $this->handleRollbackContent($r));
         $router->get('/admin/menus', fn (Request $r): Response => $this->adminMenus());
         $router->post('/admin/menus/add', fn (Request $r): Response => $this->handleAddMenuItem($r));
         $router->post('/admin/menus/delete', fn (Request $r): Response => $this->handleDeleteMenuItem($r));
         $router->get('/admin/media', fn (Request $r): Response => $this->adminMedia());
         $router->post('/admin/media/upload', fn (Request $r): Response => $this->handleUploadMedia($r));
+        $router->post('/admin/media/delete', fn (Request $r): Response => $this->handleDeleteMedia($r));
         $router->get('/admin/releases', fn (Request $r): Response => $this->adminReleases());
         $router->post('/admin/releases/rollback', fn (Request $r): Response => $this->handleRollbackRelease($r));
         $router->get('/admin/agents', fn (Request $r): Response => $this->adminAgents());
         $router->post('/admin/agents/issue', fn (Request $r): Response => $this->handleIssueAgent($r));
         $router->post('/admin/agents/revoke', fn (Request $r): Response => $this->handleRevokeAgent($r));
+        $router->get('/admin/users', fn (Request $r): Response => $this->adminUsers());
+        $router->post('/admin/users/create', fn (Request $r): Response => $this->handleCreateUser($r));
+        $router->post('/admin/users/delete', fn (Request $r): Response => $this->handleDeleteUser($r));
+        $router->get('/admin/settings', fn (Request $r): Response => $this->adminSettings());
+        $router->post('/admin/settings/save', fn (Request $r): Response => $this->handleSaveSettings($r));
+        $router->post('/admin/settings/password', fn (Request $r): Response => $this->handleChangePassword($r));
         $router->post('/admin/export', fn (Request $r): Response => $this->handleExport($r));
         $router->post('/admin/import', fn (Request $r): Response => $this->handleImport($r));
 
@@ -113,12 +123,16 @@ final class CmsModule
     private function renderArchive(): Response
     {
         $themeSlug = $this->repo->activeTheme();
-        $posts = $this->repo->listItems('post', 'published');
-        foreach ($posts as &$post) {
-            $post['html'] = Markdown::render((string) ($post['body_md'] ?? ''));
+        $cacheKey = "{$themeSlug}:archive:blog";
+        $cached = $this->cache->get($cacheKey);
+        if ($cached !== null) {
+            return Response::html($cached, 200, ['X-Milagu-Cache' => 'HIT']);
         }
-        $ctx = $this->buildContext($themeSlug, ['title' => 'Blog', 'slug' => 'blog'], $posts);
-        return Response::html($this->themes->render($themeSlug, 'archive', $ctx));
+        $res = $this->repo->listSummaries('post', 'published', null, 50, 0);
+        $ctx = $this->buildContext($themeSlug, ['title' => 'Blog', 'slug' => 'blog'], $res['items']);
+        $html = $this->themes->render($themeSlug, 'archive', $ctx);
+        $this->cache->put($cacheKey, $html);
+        return Response::html($html, 200, ['X-Milagu-Cache' => 'MISS']);
     }
 
     private function renderPreview(Request $request): Response
@@ -285,6 +299,7 @@ final class CmsModule
         if ($updates !== []) {
             $this->repo->saveTokenOverrides($updates);
             $this->audit->record((string) $user['email'], 'theme.tokens_updated', $activeTheme, ['keys' => array_keys($updates)]);
+            Flash::set('success', 'Brand tokens updated for ' . $activeTheme . '.');
         }
         return Response::redirect('/admin/themes');
     }
@@ -387,19 +402,35 @@ final class CmsModule
         $this->themes->loadManifest($slug); // Validates Contract v1 before switching.
         $this->repo->setActiveTheme($slug);
         $this->audit->record((string) $user['email'], 'theme.activated', $slug);
+        Flash::set('success', "Switched active theme to '{$slug}'. Cache cleared.");
         return Response::redirect('/admin/themes');
     }
 
-    private function adminContent(): Response
+    private function adminContent(Request $request): Response
     {
         $user = $this->auth->currentUser();
         if ($user === null) {
             return Response::redirect('/admin/login');
         }
+        $collection = trim((string) ($request->query['collection'] ?? ''));
+        $status = trim((string) ($request->query['status'] ?? ''));
+        $q = trim((string) ($request->query['q'] ?? ''));
+
+        $cursor = trim((string) ($request->query['cursor'] ?? ''));
+        $res = $this->repo->listSummariesCursor(
+            $collection !== '' ? $collection : null,
+            $status !== '' ? $status : null,
+            $q !== '' ? $q : null,
+            50,
+            $cursor !== '' ? $cursor : null
+        );
+
         return Response::html(AdminViews::content(
             user: $user,
             csrf: Csrf::token(),
-            items: $this->repo->listItems(),
+            items: $res['items'],
+            filters: ['collection' => $collection, 'status' => $status, 'q' => $q],
+            nextCursor: $res['nextCursor'],
         ));
     }
 
@@ -413,11 +444,28 @@ final class CmsModule
         $title = trim((string) ($request->body['title'] ?? ''));
         $collection = trim((string) ($request->body['collection'] ?? 'page'));
         $bodyMd = (string) ($request->body['body_md'] ?? '');
-        if ($slug !== '' && $title !== '') {
-            $res = $this->repo->saveDraft($collection, $slug, $title, $bodyMd, [], (string) $user['email'], 'Admin edit');
-            $this->audit->record((string) $user['email'], 'content.draft_saved', $slug, ['revisionId' => $res['revisionId']]);
+        $excerpt = (string) ($request->body['excerpt'] ?? '');
+        $metaDesc = (string) ($request->body['meta_description'] ?? '');
+        $publishNow = ($request->body['publish_now'] ?? '') === '1';
+
+        if (preg_match('/^[a-z0-9][a-z0-9-\/]{0,120}$/', $slug) !== 1 || $title === '') {
+            Flash::set('error', 'Title and valid lowercase slug (letters, numbers, hyphens) are required.');
+            return Response::redirect('/admin/content');
         }
-        return Response::redirect('/admin/content');
+
+        $res = $this->repo->saveDraft($collection, $slug, $title, $bodyMd, [], (string) $user['email'], $publishNow ? 'Saved & published' : 'Admin edit');
+        if (array_key_exists('excerpt', $request->body) || array_key_exists('meta_description', $request->body)) {
+            $this->repo->updateSeo($slug, $excerpt, $metaDesc);
+        }
+        if ($publishNow) {
+            $this->repo->publish($slug, $res['revisionId'], (string) $user['email']);
+            $this->audit->record((string) $user['email'], 'content.published', $slug, ['revisionId' => $res['revisionId']]);
+            Flash::set('success', "Saved and published '{$title}'.");
+        } else {
+            $this->audit->record((string) $user['email'], 'content.draft_saved', $slug, ['revisionId' => $res['revisionId']]);
+            Flash::set('success', "Draft revision #{$res['revisionId']} saved for '{$title}'.");
+        }
+        return Response::redirect(($request->body['return_to'] ?? '') === 'edit' ? '/admin/content/edit?slug=' . urlencode($slug) : '/admin/content');
     }
 
     private function handlePublishContent(Request $request): Response
@@ -429,6 +477,41 @@ final class CmsModule
         $slug = (string) ($request->body['slug'] ?? '');
         if ($slug !== '' && $this->repo->publish($slug, null, (string) $user['email'])) {
             $this->audit->record((string) $user['email'], 'content.published', $slug);
+            Flash::set('success', "Published '{$slug}'. Static cache refreshed.");
+        } else {
+            Flash::set('error', 'Unable to publish content item.');
+        }
+        return Response::redirect('/admin/content');
+    }
+
+    private function handleUnpublishContent(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $slug = (string) ($request->body['slug'] ?? '');
+        if ($slug !== '' && $this->repo->unpublish($slug)) {
+            $this->audit->record((string) $user['email'], 'content.unpublished', $slug);
+            Flash::set('info', "Moved '{$slug}' back to draft.");
+        }
+        return Response::redirect('/admin/content');
+    }
+
+    private function handleDeleteContent(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $slug = (string) ($request->body['slug'] ?? '');
+        if ($slug === 'home') {
+            Flash::set('error', "The 'home' page cannot be deleted.");
+            return Response::redirect('/admin/content');
+        }
+        if ($slug !== '' && $this->repo->deleteItem($slug)) {
+            $this->audit->record((string) $user['email'], 'content.deleted', $slug);
+            Flash::set('success', "Deleted '{$slug}' and its revisions.");
         }
         return Response::redirect('/admin/content');
     }
@@ -443,8 +526,14 @@ final class CmsModule
         if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
             $res = $this->themeInstaller->installFromZip($file['tmp_name']);
             if ($res['ok']) {
-                $this->audit->record((string) $user['email'], 'theme.installed', (string) ($res['slug'] ?? ''));
+                $slug = (string) ($res['slug'] ?? '');
+                $this->audit->record((string) $user['email'], 'theme.installed', $slug);
+                Flash::set('success', "Theme '{$slug}' validated and installed.");
+            } else {
+                Flash::set('error', 'Theme install rejected: ' . implode(' ', $res['errors']));
             }
+        } else {
+            Flash::set('error', 'Please select a valid .zip theme pack.');
         }
         return Response::redirect('/admin/themes');
     }
@@ -471,6 +560,9 @@ final class CmsModule
         if ($label !== '' && $url !== '') {
             $this->repo->addMenuItem($slot, $label, $url, $order);
             $this->audit->record((string) $user['email'], 'menu.item_added', $slot, ['label' => $label, 'url' => $url]);
+            Flash::set('success', "Added '{$label}' to {$slot} menu.");
+        } else {
+            Flash::set('error', 'Menu label and URL are required.');
         }
         return Response::redirect('/admin/menus');
     }
@@ -485,6 +577,7 @@ final class CmsModule
         if ($id > 0) {
             $this->repo->deleteMenuItem($id);
             $this->audit->record((string) $user['email'], 'menu.item_deleted', (string) $id);
+            Flash::set('success', 'Menu link removed.');
         }
         return Response::redirect('/admin/menus');
     }
@@ -515,7 +608,28 @@ final class CmsModule
             );
             if ($res['ok']) {
                 $this->audit->record((string) $user['email'], 'media.uploaded', (string) ($res['filename'] ?? ''));
+                Flash::set('success', 'Uploaded ' . (string) ($file['name'] ?? 'file') . ' safely.');
+            } else {
+                Flash::set('error', 'Upload blocked: ' . (string) ($res['error'] ?? 'Unknown error'));
             }
+        } else {
+            Flash::set('error', 'Please choose a file to upload.');
+        }
+        return Response::redirect('/admin/media');
+    }
+
+    private function handleDeleteMedia(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        if ($id > 0 && $this->media->delete($id)) {
+            $this->audit->record((string) $user['email'], 'media.deleted', (string) $id);
+            Flash::set('success', 'Media asset deleted.');
+        } else {
+            Flash::set('error', 'Media asset not found.');
         }
         return Response::redirect('/admin/media');
     }
@@ -556,9 +670,113 @@ final class CmsModule
                     'items' => $res['itemsImported'],
                     'media' => $res['mediaImported'],
                 ]);
+                Flash::set('success', "Imported {$res['itemsImported']} content items and {$res['mediaImported']} media files.");
+            } else {
+                Flash::set('error', 'Import failed: ' . implode(' ', $res['errors']));
             }
+        } else {
+            Flash::set('error', 'Please choose a valid Milagu export .zip bundle.');
         }
         return Response::redirect('/admin');
+    }
+
+    private function adminUsers(): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        return Response::html(AdminViews::users($user, Csrf::token(), $this->auth->listUsers()));
+    }
+
+    private function handleCreateUser(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $name = trim((string) ($request->body['name'] ?? ''));
+        $email = trim((string) ($request->body['email'] ?? ''));
+        $password = (string) ($request->body['password'] ?? '');
+        $role = (string) ($request->body['role'] ?? 'editor');
+        if (!in_array($role, ['admin', 'editor', 'author'], true)) {
+            $role = 'editor';
+        }
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 10) {
+            Flash::set('error', 'Provide a name, valid email, and password (min 10 chars).');
+            return Response::redirect('/admin/users');
+        }
+        try {
+            $this->auth->createUser($email, $password, $name, $role);
+            $this->audit->record((string) $user['email'], 'user.created', $email, ['role' => $role]);
+            Flash::set('success', "Created {$role} user '{$email}'.");
+        } catch (\Throwable) {
+            Flash::set('error', "A user with email '{$email}' already exists.");
+        }
+        return Response::redirect('/admin/users');
+    }
+
+    private function handleDeleteUser(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        if ($this->auth->deleteUser($id, (int) $user['id'], (string) $user['email'])) {
+            Flash::set('success', 'User removed.');
+        } else {
+            Flash::set('error', 'Cannot delete your own active account.');
+        }
+        return Response::redirect('/admin/users');
+    }
+
+    private function adminSettings(): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        return Response::html(AdminViews::settings($user, Csrf::token(), [
+            'site_name' => $this->repo->getSetting('site_name', 'Milagu Site'),
+            'site_tagline' => $this->repo->getSetting('site_tagline', ''),
+        ]));
+    }
+
+    private function handleSaveSettings(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $siteName = trim((string) ($request->body['site_name'] ?? ''));
+        $tagline = trim((string) ($request->body['site_tagline'] ?? ''));
+        if ($siteName === '') {
+            Flash::set('error', 'Site name cannot be empty.');
+            return Response::redirect('/admin/settings');
+        }
+        $this->repo->setSetting('site_name', $siteName);
+        $this->repo->setSetting('site_tagline', $tagline);
+        $this->cache->flush();
+        $this->audit->record((string) $user['email'], 'settings.updated', 'site');
+        Flash::set('success', 'Site settings saved. Cache refreshed.');
+        return Response::redirect('/admin/settings');
+    }
+
+    private function handleChangePassword(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $current = (string) ($request->body['current_password'] ?? '');
+        $next = (string) ($request->body['new_password'] ?? '');
+        if ($this->auth->changePassword((int) $user['id'], $current, $next, (string) $user['email'])) {
+            Flash::set('success', 'Password updated.');
+        } else {
+            Flash::set('error', 'Current password is wrong or new password is under 10 characters.');
+        }
+        return Response::redirect('/admin/settings');
     }
 
     private function handleExport(Request $request): Response
