@@ -6,13 +6,24 @@ namespace Milagu\Modules\Cms;
 
 use Milagu\Core\Content\StaticCache;
 use Milagu\Core\Db\Database;
+use Milagu\Core\Search\SearchEngine;
 
 final class CmsRepository
 {
+    public const DEFAULT_REVISION_KEEP = 50;
+
+    private readonly SearchEngine $search;
+
     public function __construct(
         private readonly Database $db,
         private readonly StaticCache $cache,
     ) {
+        $this->search = new SearchEngine($db);
+    }
+
+    public function searchEngine(): SearchEngine
+    {
+        return $this->search;
     }
 
     public function getSetting(string $key, string $default = ''): string
@@ -286,7 +297,9 @@ final class CmsRepository
             [gmdate('c'), $slug]
         );
         if ($affected > 0) {
+            $this->search->removeItem((int) $item['id']);
             $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
+            $this->cache->forget('seo:sitemap.xml');
             return true;
         }
         return false;
@@ -304,7 +317,9 @@ final class CmsRepository
             $db->execute('DELETE FROM content_revisions WHERE content_id = ?', [$contentId]);
             $db->execute('DELETE FROM content_items WHERE id = ?', [$contentId]);
         });
+        $this->search->removeItem($contentId);
         $this->cache->forgetContent($this->activeTheme(), $slug, $collection);
+        $this->cache->forget('seo:sitemap.xml');
         return true;
     }
 
@@ -413,8 +428,39 @@ final class CmsRepository
             ]
         );
 
+        $this->search->syncItem($contentId, (string) $rev['title'], $slug, (string) $rev['body_md'], 'published');
+        $this->pruneRevisions($contentId, self::DEFAULT_REVISION_KEEP);
         $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
+        $this->cache->forget('seo:sitemap.xml');
         return true;
+    }
+
+    /**
+     * Retains the latest N revisions per entry while always preserving the live revision.
+     */
+    public function pruneRevisions(int $contentId, int $keep = self::DEFAULT_REVISION_KEEP): int
+    {
+        $keep = max(5, $keep);
+        $item = $this->db->fetchOne('SELECT active_revision_id FROM content_items WHERE id = ?', [$contentId]);
+        $activeId = (int) ($item['active_revision_id'] ?? 0);
+
+        $rows = $this->db->fetchAll(
+            'SELECT id FROM content_revisions WHERE content_id = ? ORDER BY id DESC',
+            [$contentId]
+        );
+        if (count($rows) <= $keep) {
+            return 0;
+        }
+
+        $deleted = 0;
+        foreach (array_slice($rows, $keep) as $row) {
+            $revId = (int) $row['id'];
+            if ($revId === $activeId) {
+                continue;
+            }
+            $deleted += $this->db->execute('DELETE FROM content_revisions WHERE id = ?', [$revId]);
+        }
+        return $deleted;
     }
 
     public function seedSampleContent(string $author = 'system'): void

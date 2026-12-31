@@ -95,6 +95,22 @@ final class App
             return $deploy->handle($r);
         });
 
+        // Serve PPHLX-compiled admin console JS bundle safely (/assets/js/bundle.js).
+        $router->get('/assets/js/{file}', function (Request $r) use ($rootDir): Response {
+            $file = (string) ($r->params['file'] ?? '');
+            if (preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1) {
+                return Response::text('Not found', 404);
+            }
+            $path = $rootDir . '/modules/cms/views/admin/assets/js/' . $file;
+            if (!is_file($path)) {
+                return Response::text('Not found', 404);
+            }
+            return new Response((string) file_get_contents($path), 200, [
+                'Content-Type' => 'application/javascript; charset=UTF-8',
+                'Cache-Control' => 'no-cache',
+            ]);
+        });
+
         // Serve PPHLX-compiled admin console static assets safely.
         $router->get('/admin-assets/{file}', function (Request $r) use ($rootDir): Response {
             $file = (string) ($r->params['file'] ?? '');

@@ -3,132 +3,199 @@
 <AdminLayout>
   <div class="mlg-page-head">
     <div>
-      <h1 class="mlg-page-title">Dashboard</h1>
-      <p class="mlg-page-desc">System health, active theme, deployments, and recent activity.</p>
+      <h1 class="mlg-page-title">Good to see you, {|= htmlspecialchars((string)($user['name'] ?? 'Admin'), ENT_QUOTES, 'UTF-8') |}</h1>
+      <p class="mlg-page-desc">Here is what is happening across your site today.</p>
     </div>
-    <a class="mlg-btn mlg-btn-primary" href="/admin/content">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      <span>New Draft</span>
-    </a>
+    <div class="mlg-head-actions">
+      <a class="mlg-btn mlg-btn-secondary" href="/admin/themes">Customize Theme</a>
+      <a class="mlg-btn mlg-btn-primary" href="/admin/content">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>New Page / Post</span>
+      </a>
+    </div>
   </div>
 
+  <!-- Real Site Metrics (NOT dev telemetry!) -->
   <div class="mlg-kpi-grid">
     <div class="mlg-card mlg-kpi">
       <div class="mlg-kpi-head">
-        <span class="mlg-kpi-label">PHP Security</span>
-        <span class="mlg-icon-tile {|= !empty($phpCheck['ok']) ? 'emerald' : 'amber' |}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span class="mlg-kpi-label">Published Content</span>
+        <span class="mlg-icon-tile emerald">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
         </span>
       </div>
-      <div class="mlg-kpi-value">
-        <span>{|= htmlspecialchars((string)($phpCheck['current'] ?? PHP_VERSION), ENT_QUOTES, 'UTF-8') |}</span>
-        <span class="mlg-badge {|= !empty($phpCheck['ok']) ? 'emerald' : 'amber' |}">{|= !empty($phpCheck['ok']) ? 'Patched' : 'Check' |}</span>
-      </div>
-      <div class="mlg-kpi-foot">{|= htmlspecialchars((string)($phpCheck['message'] ?? ''), ENT_QUOTES, 'UTF-8') |}</div>
+      <div class="mlg-kpi-value">{|= (int)($stats['published'] ?? 0) |}</div>
+      <a class="mlg-kpi-link" href="/admin/content?status=published">View published &rarr;</a>
     </div>
 
     <div class="mlg-card mlg-kpi">
       <div class="mlg-kpi-head">
-        <span class="mlg-kpi-label">Core Mode</span>
-        <span class="mlg-icon-tile {|= ($integrity['mode'] ?? '') === 'managed' ? 'emerald' : 'amber' |}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span class="mlg-kpi-label">Drafts in Progress</span>
+        <span class="mlg-icon-tile amber">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </span>
       </div>
-      <div class="mlg-kpi-value">
-        <span class="mlg-badge {|= ($integrity['mode'] ?? '') === 'managed' ? 'emerald' : 'amber' |}">
-          {|= ($integrity['mode'] ?? '') === 'managed' ? 'Managed' : 'Ejected' |}
+      <div class="mlg-kpi-value">{|= (int)($stats['drafts'] ?? 0) |}</div>
+      <a class="mlg-kpi-link" href="/admin/content?status=draft">Review drafts &rarr;</a>
+    </div>
+
+    <div class="mlg-card mlg-kpi">
+      <div class="mlg-kpi-head">
+        <span class="mlg-kpi-label">Media Library</span>
+        <span class="mlg-icon-tile blue">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
         </span>
       </div>
-      <div class="mlg-kpi-foot">{|= htmlspecialchars((string)($integrity['message'] ?? ''), ENT_QUOTES, 'UTF-8') |}</div>
+      <div class="mlg-kpi-value">{|= (int)($stats['media'] ?? 0) |}</div>
+      <a class="mlg-kpi-link" href="/admin/media">Manage files &rarr;</a>
     </div>
 
     <div class="mlg-card mlg-kpi">
       <div class="mlg-kpi-head">
         <span class="mlg-kpi-label">Active Theme</span>
-        <span class="mlg-icon-tile sky">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.7-1.7h2c3 0 5.5-2.5 5.5-5.6C22 6 17.5 2 12 2z"/></svg>
-        </span>
-      </div>
-      <div class="mlg-kpi-value">{|= htmlspecialchars(ucfirst((string)$activeTheme), ENT_QUOTES, 'UTF-8') |}</div>
-      <a class="mlg-kpi-link" href="/admin/themes">Switch theme &rarr;</a>
-    </div>
-
-    <div class="mlg-card mlg-kpi">
-      <div class="mlg-kpi-head">
-        <span class="mlg-kpi-label">Active Release</span>
         <span class="mlg-icon-tile">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.7-1.7h2c3 0 5.5-2.5 5.5-5.6C22 6 17.5 2 12 2z"/></svg>
         </span>
       </div>
-      <div class="mlg-kpi-value" style="font-size:16px">{|= $activeRelease !== null ? htmlspecialchars((string)$activeRelease, ENT_QUOTES, 'UTF-8') : 'Direct checkout' |}</div>
-      <div class="mlg-kpi-foot">Stored releases: {|= count($releases ?? []) |} &middot; <a href="/admin/releases">Manage &rarr;</a></div>
+      <div class="mlg-kpi-value text">{|= htmlspecialchars(ucfirst((string)$activeTheme), ENT_QUOTES, 'UTF-8') |}</div>
+      <a class="mlg-kpi-link" href="/admin/themes">Switch theme &rarr;</a>
     </div>
   </div>
 
+  <!-- Main Workspace Split: Recent Content + Quick Actions -->
+  <div class="mlg-dash-split">
+    <div class="mlg-card">
+      <div class="mlg-card-head">
+        <div>
+          <h2 class="mlg-card-title">Recent Content</h2>
+          <p class="mlg-card-sub">Click any entry to edit, preview, or restore a revision.</p>
+        </div>
+        <a class="mlg-btn mlg-btn-secondary mlg-btn-sm" href="/admin/content">View all</a>
+      </div>
+      <div class="mlg-list">
+        {| if (empty($recentContent)): |}
+          <div class="mlg-empty">No content yet — create your first page or post.</div>
+        {| else: |}
+          {| foreach ($recentContent as $rc): |}
+            <a class="mlg-list-row" href="/admin/content/edit?slug={|= urlencode((string)$rc['slug']) |}">
+              <div>
+                <div class="mlg-list-title">{|= htmlspecialchars((string)($rc['title'] ?? ''), ENT_QUOTES, 'UTF-8') |}</div>
+                <div class="mlg-list-meta">{|= htmlspecialchars(ucfirst((string)($rc['collection'] ?? 'page')), ENT_QUOTES, 'UTF-8') |} &middot; /{|= htmlspecialchars((string)($rc['slug'] ?? ''), ENT_QUOTES, 'UTF-8') |}</div>
+              </div>
+              <span class="mlg-badge {|= ($rc['status'] ?? '') === 'published' ? 'emerald' : 'amber' |}">{|= ($rc['status'] ?? '') === 'published' ? 'Live' : 'Draft' |}</span>
+            </a>
+          {| endforeach; |}
+        {| endif; |}
+      </div>
+    </div>
+
+    <div class="mlg-card">
+      <div class="mlg-card-head">
+        <div>
+          <h2 class="mlg-card-title">Quick Actions</h2>
+          <p class="mlg-card-sub">Common tasks one click away.</p>
+        </div>
+      </div>
+      <div class="mlg-quick-grid">
+        <a class="mlg-quick-tile" href="/admin/content">
+          <span class="mlg-icon-tile emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+          <span>Write Post<small>Draft &amp; publish</small></span>
+        </a>
+        <a class="mlg-quick-tile" href="/admin/media">
+          <span class="mlg-icon-tile blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+          <span>Upload Media<small>Images &amp; PDFs</small></span>
+        </a>
+        <a class="mlg-quick-tile" href="/admin/themes">
+          <span class="mlg-icon-tile amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42"/></svg></span>
+          <span>Themes<small>Swap &amp; tokens</small></span>
+        </a>
+        <a class="mlg-quick-tile" href="/admin/agents">
+          <span class="mlg-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M12 8V4H8"/></svg></span>
+          <span>AI Agents<small>Scoped keys</small></span>
+        </a>
+        <a class="mlg-quick-tile" href="/admin/users">
+          <span class="mlg-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/></svg></span>
+          <span>Team<small>{|= (int)($stats['users'] ?? 1) |} member(s)</small></span>
+        </a>
+        <a class="mlg-quick-tile" href="/admin/settings">
+          <span class="mlg-icon-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33"/></svg></span>
+          <span>Settings<small>Name &amp; security</small></span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export & Migration -->
   <div class="mlg-card">
     <div class="mlg-card-head">
       <div>
-        <h2 class="mlg-card-title">Portable Export &amp; Migrate</h2>
-        <p class="mlg-card-sub">Export clean Markdown, media, and settings — or verify &amp; import a migration bundle.</p>
+        <h2 class="mlg-card-title">Backup &amp; Migration</h2>
+        <p class="mlg-card-sub">Download a full portable archive or restore from an existing Milagu backup.</p>
       </div>
     </div>
     <div class="mlg-grid-2">
       <div class="mlg-export-box">
         <div>
-          <div style="font-weight:600;margin-bottom:4px">Export Site Archive</div>
-          <div class="mlg-muted">Includes <code class="inline">content/*.md</code>, <code class="inline">data/cms.json</code>, <code class="inline">media/</code>, and SHA-256 <code class="inline">manifest.json</code>.</div>
+          <div style="font-weight:600;margin-bottom:3px">Export site</div>
+          <div class="mlg-muted">Packages your pages, posts, media, and settings into a portable zip archive.</div>
         </div>
         <form method="post" action="/admin/export">
           <input type="hidden" name="_csrf" value="{|= htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8') |}">
-          <button class="mlg-btn mlg-btn-primary" type="submit">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>Download Site Export (.zip)</span>
-          </button>
+          <button class="mlg-btn mlg-btn-primary" type="submit">Download Backup (.zip)</button>
         </form>
       </div>
 
       <form class="mlg-export-box" method="post" action="/admin/import" enctype="multipart/form-data">
         <input type="hidden" name="_csrf" value="{|= htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8') |}">
         <div>
-          <div style="font-weight:600;margin-bottom:4px">Import &amp; Verify Bundle</div>
-          <div class="mlg-muted">Validates every SHA-256 checksum before restoring any content or media.</div>
+          <div style="font-weight:600;margin-bottom:3px">Import backup</div>
+          <div class="mlg-muted">Verifies file integrity automatically before restoring content or media.</div>
         </div>
         <div class="mlg-dropzone">
           <input type="file" name="export_zip" accept=".zip" required>
-          <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="submit">Import</button>
+          <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="submit">Restore</button>
         </div>
       </form>
     </div>
   </div>
 
+  <!-- Activity Log -->
   <div class="mlg-card">
     <div class="mlg-card-head">
       <div>
-        <h2 class="mlg-card-title">Recent Audit Log</h2>
-        <p class="mlg-card-sub">Every auth, content, theme, deploy, and AI agent mutation.</p>
+        <h2 class="mlg-card-title">Recent Activity</h2>
+        <p class="mlg-card-sub">Latest actions across team members, deployments, and AI agents.</p>
       </div>
       <span class="mlg-badge plain slate">{|= count($recentAudit ?? []) |} events</span>
     </div>
     <div class="mlg-table-wrap">
       <table class="mlg-table">
-        <thead>
-          <tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr>
-        </thead>
+        <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
         <tbody>
           {| if (empty($recentAudit)): |}
-            <tr><td colspan="4" class="mlg-empty">No events recorded yet.</td></tr>
+            <tr><td colspan="4" class="mlg-empty">No activity recorded yet.</td></tr>
           {| else: |}
             {| foreach ($recentAudit as $entry): |}
               <tr>
-                <td class="mono mlg-muted">{|= htmlspecialchars(gmdate('Y-m-d H:i:s', strtotime((string)($entry['ts'] ?? 'now')) ?: time()) . ' UTC', ENT_QUOTES, 'UTF-8') |}</td>
+                <td class="mono mlg-muted">{|= htmlspecialchars(gmdate('M j, H:i', strtotime((string)($entry['ts'] ?? 'now')) ?: time()), ENT_QUOTES, 'UTF-8') |}</td>
                 <td class="mlg-table-primary">{|= htmlspecialchars((string)($entry['actor'] ?? ''), ENT_QUOTES, 'UTF-8') |}</td>
                 <td><code class="inline">{|= htmlspecialchars((string)($entry['action'] ?? ''), ENT_QUOTES, 'UTF-8') |}</code></td>
-                <td>{|= !empty($entry['target']) ? '<span class="mlg-badge plain sky">' . htmlspecialchars((string)$entry['target'], ENT_QUOTES, 'UTF-8') . '</span>' : '<span class="mlg-muted">&mdash;</span>' |}</td>
+                <td>{|= !empty($entry['target']) ? '<span class="mlg-badge plain slate">' . htmlspecialchars((string)$entry['target'], ENT_QUOTES, 'UTF-8') . '</span>' : '<span class="mlg-muted">&mdash;</span>' |}</td>
               </tr>
             {| endforeach; |}
           {| endif; |}
         </tbody>
       </table>
     </div>
+  </div>
+
+  <!-- Subtle System Status Strip (instead of screaming dev telemetry cards at top) -->
+  <div class="mlg-status-strip">
+    <div class="mlg-status-items">
+      <span class="mlg-status-dot"><span class="mlg-dot {|= !empty($phpCheck['ok']) ? '' : 'amber' |}"></span> PHP {|= htmlspecialchars((string)($phpCheck['current'] ?? PHP_VERSION), ENT_QUOTES, 'UTF-8') |} {|= !empty($phpCheck['ok']) ? 'Up to date' : 'Update recommended' |}</span>
+      <span class="mlg-status-dot"><span class="mlg-dot {|= ($integrity['mode'] ?? '') === 'managed' ? '' : 'amber' |}"></span> {|= ($integrity['mode'] ?? '') === 'managed' ? 'Verified Core' : 'Custom Core (Ejected)' |}</span>
+      <span class="mlg-status-dot">Release: {|= $activeRelease !== null ? htmlspecialchars((string)$activeRelease, ENT_QUOTES, 'UTF-8') : 'Current' |}</span>
+    </div>
+    <a href="/admin/releases">Deployment history &rarr;</a>
   </div>
 </AdminLayout>

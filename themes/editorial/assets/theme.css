@@ -265,6 +265,15 @@ a:hover { opacity: 0.85; }
 }
 .ed-muted { color: var(--ink-muted); font-size: 13.5px; }
 
+/* Thin hover-only scrollbars */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+*:hover { scrollbar-color: rgba(120, 113, 108, 0.38) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+*:hover::-webkit-scrollbar-thumb { background: rgba(120, 113, 108, 0.38); }
+*:hover::-webkit-scrollbar-thumb:hover { background: rgba(120, 113, 108, 0.62); }
+
 @media (max-width: 820px) {
   .ed-hero { padding: 40px 26px; }
   .ed-feature-grid { grid-template-columns: 1fr; }

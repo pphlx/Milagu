@@ -53,6 +53,9 @@ final class CmsModule
         $router->get('/', fn (Request $r): Response => $this->renderPublic('home', 'home'));
         $router->get('/blog', fn (Request $r): Response => $this->renderArchive());
         $router->get('/blog/{slug}', fn (Request $r): Response => $this->renderPublic((string) ($r->params['slug'] ?? ''), 'post'));
+        $router->get('/search', fn (Request $r): Response => $this->renderSearch($r));
+        $router->get('/sitemap.xml', fn (Request $r): Response => $this->renderSitemap($r));
+        $router->get('/robots.txt', fn (Request $r): Response => $this->renderRobots($r));
         $router->get('/_preview', fn (Request $r): Response => $this->renderPreview($r));
 
         // Lightweight Admin routes (no drag-and-drop builder)
@@ -72,6 +75,7 @@ final class CmsModule
         $router->post('/admin/content/unpublish', fn (Request $r): Response => $this->handleUnpublishContent($r));
         $router->post('/admin/content/delete', fn (Request $r): Response => $this->handleDeleteContent($r));
         $router->post('/admin/content/rollback', fn (Request $r): Response => $this->handleRollbackContent($r));
+        $router->post('/admin/content/preview-md', fn (Request $r): Response => $this->handlePreviewMarkdown($r));
         $router->get('/admin/menus', fn (Request $r): Response => $this->adminMenus());
         $router->post('/admin/menus/add', fn (Request $r): Response => $this->handleAddMenuItem($r));
         $router->post('/admin/menus/delete', fn (Request $r): Response => $this->handleDeleteMenuItem($r));
@@ -118,6 +122,87 @@ final class CmsModule
 
         $this->cache->put($cacheKey, $html);
         return Response::html($html, 200, ['X-Milagu-Cache' => 'MISS']);
+    }
+
+    private function renderSearch(Request $request): Response
+    {
+        $themeSlug = $this->repo->activeTheme();
+        $q = trim((string) ($request->query['q'] ?? ''));
+        $results = $q !== '' ? $this->repo->searchEngine()->search($q, 30) : [];
+        $title = $q !== '' ? "Search: {$q}" : 'Search';
+        $ctx = $this->buildContext($themeSlug, [
+            'title' => $title,
+            'slug' => 'search',
+            'meta_description' => 'Search published pages and posts.',
+        ], $results);
+        return Response::html($this->themes->render($themeSlug, 'archive', $ctx), 200, [
+            'X-Robots-Tag' => 'noindex, follow',
+        ]);
+    }
+
+    private function renderSitemap(Request $request): Response
+    {
+        $cached = $this->cache->get('seo:sitemap.xml');
+        if ($cached !== null) {
+            return new Response($cached, 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'X-Milagu-Cache' => 'HIT']);
+        }
+
+        $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $request->header('host', 'localhost');
+        $base = $scheme . '://' . preg_replace('/[^a-zA-Z0-9.:-]/', '', $host);
+
+        $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+        $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
+        $cursor = null;
+        $emitted = 0;
+        do {
+            $chunk = $this->repo->listSummariesCursor(null, 'published', null, 500, $cursor, false);
+            foreach ($chunk['items'] as $row) {
+                $slug = (string) $row['slug'];
+                $loc = $slug === 'home'
+                    ? $base . '/'
+                    : ((string) $row['collection'] === 'post' ? $base . '/blog/' . rawurlencode($slug) : $base . '/' . rawurlencode($slug));
+                $lastmod = gmdate('Y-m-d', strtotime((string) ($row['updated_at'] ?? 'now')) ?: time());
+                $xml .= '  <url><loc>' . htmlspecialchars($loc, ENT_XML1, 'UTF-8') . '</loc><lastmod>' . $lastmod . "</lastmod></url>\n";
+                $emitted++;
+            }
+            $cursor = $chunk['nextCursor'];
+        } while ($chunk['hasMore'] && $emitted < 50000);
+        $xml .= "</urlset>\n";
+
+        $this->cache->put('seo:sitemap.xml', $xml);
+        return new Response($xml, 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'X-Milagu-Cache' => 'MISS']);
+    }
+
+    private function renderRobots(Request $request): Response
+    {
+        $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $request->header('host', 'localhost');
+        $base = $scheme . '://' . preg_replace('/[^a-zA-Z0-9.:-]/', '', $host);
+
+        $txt = "User-agent: *\n"
+            . "Disallow: /admin\n"
+            . "Disallow: /install\n"
+            . "Disallow: /_milagu/\n"
+            . "Disallow: /_preview\n"
+            . "Disallow: /api/\n"
+            . "Sitemap: {$base}/sitemap.xml\n";
+
+        return Response::text($txt, 200);
+    }
+
+    private function handlePreviewMarkdown(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::json(['error' => 'Unauthorized'], 401);
+        }
+        $csrf = (string) ($request->body['_csrf'] ?? $request->header('x-csrf-token'));
+        if (!Csrf::verify($csrf)) {
+            return Response::json(['error' => 'Invalid CSRF token'], 403);
+        }
+        $md = (string) ($request->body['body_md'] ?? '');
+        return Response::json(['html' => Markdown::render($md)]);
     }
 
     private function renderArchive(): Response
@@ -235,6 +320,12 @@ final class CmsModule
         if ($user === null) {
             return Response::redirect('/admin/login');
         }
+        $pubCount = $this->repo->listSummaries(null, 'published', null, 1, 0)['total'];
+        $draftCount = $this->repo->listSummaries(null, 'draft', null, 1, 0)['total'];
+        $recentContent = $this->repo->listSummariesCursor(null, null, null, 5, null, false)['items'];
+        $mediaCount = count($this->media->listAll());
+        $userCount = count($this->auth->listUsers());
+
         return Response::html(AdminViews::dashboard(
             user: $user,
             csrf: Csrf::token(),
@@ -243,7 +334,14 @@ final class CmsModule
             activeTheme: $this->repo->activeTheme(),
             releases: $this->deploy->listReleases(),
             activeRelease: $this->deploy->activeRelease(),
-            recentAudit: $this->audit->recent(15),
+            recentAudit: $this->audit->recent(10),
+            stats: [
+                'published' => $pubCount,
+                'drafts' => $draftCount,
+                'media' => $mediaCount,
+                'users' => $userCount,
+            ],
+            recentContent: $recentContent,
         ));
     }
 

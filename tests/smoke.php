@@ -302,4 +302,36 @@ $usersHtml = \Milagu\Modules\Cms\AdminViews::users(['id' => $uid1, 'name' => 'Ow
 $settingsHtml = \Milagu\Modules\Cms\AdminViews::settings(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', ['site_name' => 'Milagu', 'site_tagline' => 'Fast']);
 assertTrue(str_contains($usersHtml, 'owner@example.com') && str_contains($settingsHtml, 'Change Password'), 'PPHLX users & settings views render');
 
+// 19. Full-text search (FTS5) + revision retention + SEO meta rendering
+$ftsItem = $repo->saveDraft('post', 'search-target', 'Quantum Peppercorn Engine', 'Built for ultra-fast fulltext discovery.', [], 'smoke', 'init');
+$repo->publish('search-target', $ftsItem['revisionId'], 'smoke');
+$ftsHits = $repo->searchEngine()->search('Quantum');
+assertTrue(count($ftsHits) === 1 && ($ftsHits[0]['slug'] ?? '') === 'search-target', 'FTS5 search finds published item');
+
+$repo->updateSeo('search-target', 'Summary', 'Custom SEO meta description');
+$seoPage = $repo->findBySlug('search-target');
+$seoCtx = new ViewContext(
+    site: ['name' => 'Test Site', 'tagline' => 'Tagline', 'version' => '1.0.0'],
+    tokens: $themes->resolveTokens('minimal'),
+    menus: [],
+    page: $seoPage,
+    items: [],
+    user: null,
+    csrf: 'csrf',
+    routes: ['home' => '/', 'blog' => '/blog', 'admin' => '/admin', 'login' => '/admin/login', 'logout' => '/admin/logout'],
+    assets: ['css' => [], 'js' => []],
+    themeSlug: 'minimal',
+);
+assertTrue(str_contains($themes->render('minimal', 'post', $seoCtx), 'Custom SEO meta description'), 'Theme renders SEO meta description tag');
+
+for ($r = 1; $r <= 12; $r++) {
+    $repo->saveDraft('post', 'search-target', "Rev {$r}", "Body {$r}", [], 'smoke', "rev {$r}");
+}
+$pruned = $repo->pruneRevisions($ftsItem['contentId'], 5);
+$remaining = $repo->listRevisions($ftsItem['contentId']);
+assertTrue($pruned > 0 && count($remaining) <= 6, 'Revision retention prunes old drafts while protecting live revision');
+
+$editHtml = \Milagu\Modules\Cms\AdminViews::editContent(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', $seoPage, $remaining, '/_preview');
+assertTrue(str_contains($editHtml, 'md-preview-tab') && str_contains($editHtml, '/admin/content/preview-md'), 'PPHLX editor renders live Markdown preview tab');
+
 echo "ALL SMOKE TESTS PASSED\n";

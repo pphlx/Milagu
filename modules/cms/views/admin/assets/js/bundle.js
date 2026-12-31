@@ -57,6 +57,43 @@ window.pphlx.desktop = {
     }
   }
 };
+(function(){var t=localStorage.getItem('mlg-theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();
+
+  (function(){
+    function initMilaguAdmin(){
+      var toggle = document.getElementById('mlg-theme-toggle');
+      if (toggle && !toggle.dataset.bound) {
+        toggle.dataset.bound = '1';
+        toggle.addEventListener('click', function(){
+          var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+          if (isDark) { document.documentElement.removeAttribute('data-theme'); localStorage.setItem('mlg-theme','light'); }
+          else { document.documentElement.setAttribute('data-theme','dark'); localStorage.setItem('mlg-theme','dark'); }
+        });
+      }
+      var bd = document.getElementById('mlg-cmd-backdrop');
+      var openBtn = document.getElementById('mlg-cmd-open');
+      var inp = document.getElementById('mlg-cmd-input');
+      var items = bd ? Array.from(bd.querySelectorAll('.mlg-cmd-item')) : [];
+      function openCmd(){ if(!bd) return; bd.classList.add('open'); if(inp){ inp.value=''; items.forEach(function(el){el.style.display='flex';}); setTimeout(function(){inp.focus();},20); } }
+      function closeCmd(){ if(bd) bd.classList.remove('open'); }
+      if (openBtn && !openBtn.dataset.bound) { openBtn.dataset.bound = '1'; openBtn.addEventListener('click', openCmd); }
+      if (bd && !bd.dataset.bound) { bd.dataset.bound = '1'; bd.addEventListener('click', function(e){ if(e.target===bd) closeCmd(); }); }
+      if (inp && !inp.dataset.bound) { inp.dataset.bound = '1'; inp.addEventListener('input', function(){
+        var q = inp.value.toLowerCase();
+        items.forEach(function(el){ el.style.display = el.textContent.toLowerCase().includes(q) ? 'flex' : 'none'; });
+      }); }
+      if (!document.documentElement.dataset.mlgKeysBound) {
+        document.documentElement.dataset.mlgKeysBound = '1';
+        document.addEventListener('keydown', function(e){
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); }
+          if (e.key === 'Escape') closeCmd();
+        });
+      }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMilaguAdmin);
+    else initMilaguAdmin();
+  })();
+(function(){var t=localStorage.getItem('mlg-theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();
 
 // PPHLX Islands Runtime
 document.addEventListener("DOMContentLoaded", () => {

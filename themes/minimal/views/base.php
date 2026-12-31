@@ -5,6 +5,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title><?= $ctx->e($ctx->page['title'] ?? $ctx->site['name']) ?> · <?= $ctx->e($ctx->site['name']) ?></title>
+  <?php if (!empty($ctx->page['meta_description'])): ?>
+    <meta name="description" content="<?= $ctx->e($ctx->page['meta_description']) ?>">
+  <?php elseif (!empty($ctx->site['tagline'])): ?>
+    <meta name="description" content="<?= $ctx->e($ctx->site['tagline']) ?>">
+  <?php endif; ?>
   <style>:root{--accent:<?= $ctx->e($ctx->token('accentColor')) ?>;--bg:<?= $ctx->e($ctx->token('surfaceColor')) ?>;--ink:<?= $ctx->e($ctx->token('inkColor')) ?>}</style>
   <?php foreach ($ctx->assets['css'] as $href): ?>
     <link rel="stylesheet" href="<?= $ctx->e($href) ?>">

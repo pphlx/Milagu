@@ -24,6 +24,8 @@ final class AdminViews
      * @param array<string, mixed> $integrity
      * @param list<string> $releases
      * @param list<array<string, mixed>> $recentAudit
+     * @param array<string, int> $stats
+     * @param list<array<string, mixed>> $recentContent
      */
     public static function dashboard(
         array $user,
@@ -34,6 +36,8 @@ final class AdminViews
         array $releases,
         ?string $activeRelease,
         array $recentAudit,
+        array $stats = [],
+        array $recentContent = [],
     ): string {
         return self::render('dashboard', [
             'pageTitle' => 'Dashboard — Milagu',
@@ -47,6 +51,8 @@ final class AdminViews
             'releases' => $releases,
             'activeRelease' => $activeRelease,
             'recentAudit' => $recentAudit,
+            'stats' => $stats,
+            'recentContent' => $recentContent,
         ]);
     }
 

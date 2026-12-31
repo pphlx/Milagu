@@ -220,6 +220,15 @@ a:hover { opacity: 0.88; }
 }
 .mn-muted { color: var(--ink-muted); font-size: 13px; }
 
+/* Thin hover-only scrollbars */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+*:hover { scrollbar-color: rgba(148, 163, 184, 0.32) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+*:hover::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.32); }
+*:hover::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.56); }
+
 @media (max-width: 820px) {
   .mn-grid { grid-template-columns: 1fr; }
   .mn-panel, .mn-article { padding: 24px 20px; }
