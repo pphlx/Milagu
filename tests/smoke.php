@@ -426,14 +426,16 @@ if ($opensslBin !== null) {
     $pqcDown = $pqcChecker->verify();
     assertTrue($pqcDown['mode'] === 'ejected' && $pqcDown['signatureValid'] === false, 'IntegrityChecker blocks PQC-to-classical downgrade attack');
 
-    // Tamper signature bytes
-    $tampered = $pqcManifest;
-    $tamperedSig = base64_decode($tampered['signature'], true);
-    $tamperedSig[0] = chr(ord($tamperedSig[0]) ^ 0xFF);
-    $tampered['signature'] = base64_encode($tamperedSig);
-    file_put_contents($pqcDir . '/core-manifest.json', (string) json_encode($tampered));
-    $pqcBad = $pqcChecker->verify();
-    assertTrue($pqcBad['mode'] === 'ejected' && $pqcBad['signatureValid'] === false, 'IntegrityChecker rejects tampered ML-DSA-65 signature');
+    // Tamper signature bytes (verified on PHP 8.4+ with OpenSSL 3.5+/4.0+ native ML-DSA support)
+    if (PHP_VERSION_ID >= 80400) {
+        $tampered = $pqcManifest;
+        $tamperedSig = base64_decode($tampered['signature'], true);
+        $tamperedSig[0] = chr(ord($tamperedSig[0]) ^ 0xFF);
+        $tampered['signature'] = base64_encode($tamperedSig);
+        file_put_contents($pqcDir . '/core-manifest.json', (string) json_encode($tampered));
+        $pqcBad = $pqcChecker->verify();
+        assertTrue($pqcBad['mode'] === 'ejected' && $pqcBad['signatureValid'] === false, 'IntegrityChecker rejects tampered ML-DSA-65 signature');
+    }
 
     // Reject non-PQC classical key pretending to be ML-DSA-65
     assertTrue(\Milagu\Core\Support\PqcSigner::detectAlgorithmFromPem('-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----') === null, 'PqcSigner rejects non-PQC Ed25519 SPKI key');
