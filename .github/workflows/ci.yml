@@ -17,7 +17,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: pdo, pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, openssl, zip
+          extensions: pdo, pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, openssl, zip, fileinfo
       - name: Lint PHP files
         run: find core modules public themes tools tests -name '*.php' -exec php -l {} +
       - name: Run smoke tests

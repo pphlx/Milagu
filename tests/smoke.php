@@ -213,4 +213,57 @@ $pubRes = $agent->publish(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/p
 ], '', ['authorization' => 'Bearer ' . $agentKey['token']], '127.0.0.1'));
 assertTrue($pubRes->status === 200 && $repo->findBySlug('agent-page') !== null, 'Agent publish promotes draft live');
 
+// 13. Export <-> Import round-trip + checksum tamper detection
+$exportZip = $tmpDir . '/export.zip';
+$exporter = new \Milagu\Core\Export\BundleExporter('1.0.0', $repo, $tmpDir . '/uploads_src');
+$exporter->exportToFile($exportZip);
+assertTrue(is_file($exportZip), 'BundleExporter produces archive');
+
+$db2 = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+(new Migrator($db2, $tmpDir . '/b2'))->migrate($root . '/modules/cms/migrations');
+$repo2 = new CmsRepository($db2, new StaticCache($tmpDir . '/c2'));
+$importer = new \Milagu\Core\Export\BundleImporter($repo2, $tmpDir . '/uploads_dst');
+$dry = $importer->importFromFile($exportZip, 'smoke', true);
+assertTrue($dry['ok'] && $dry['itemsImported'] >= 3, 'BundleImporter dry-run passes');
+$imp = $importer->importFromFile($exportZip, 'smoke', false);
+assertTrue($imp['ok'] && $repo2->findBySlug('agent-page') !== null, 'BundleImporter restores published content');
+
+// 14. MediaManager blocks executable/scripted uploads and accepts safe PNG
+$media = new \Milagu\Core\Media\MediaManager($db, $tmpDir . '/media');
+$fakePhp = $tmpDir . '/evil.php';
+file_put_contents($fakePhp, '<?php echo 1;');
+assertTrue(!$media->validateUpload('evil.php', $fakePhp, filesize($fakePhp))['ok'], 'MediaManager blocks .php upload');
+assertTrue(!$media->validateUpload('shell.php.jpg', $fakePhp, filesize($fakePhp))['ok'], 'MediaManager blocks double-extension upload');
+
+$badSvg = $tmpDir . '/xss.svg';
+file_put_contents($badSvg, '<svg><script>alert(1)</script></svg>');
+assertTrue(!$media->validateUpload('xss.svg', $badSvg, filesize($badSvg))['ok'], 'MediaManager blocks scripted SVG');
+
+$goodSvg = $tmpDir . '/ok.svg';
+file_put_contents($goodSvg, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>');
+$stored = $media->store('ok.svg', $goodSvg, (int) filesize($goodSvg), 'smoke', false);
+assertTrue($stored['ok'] && $media->resolveSafePath((string) ($stored['filename'] ?? '')) !== null, 'MediaManager stores clean SVG safely');
+
+// 15. ThemeInstaller validates & installs a zip pack, blocks traversal
+$themeZip = $tmpDir . '/good-theme.zip';
+$tz = new ZipArchive();
+$tz->open($themeZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$tz->addFromString('theme.json', str_replace('"minimal"', '"custom-test"', (string) file_get_contents($root . '/themes/minimal/theme.json')));
+foreach (['base.php', 'home.php', 'page.php', 'post.php', 'archive.php', 'error.php'] as $vf) {
+    $tz->addFromString('views/' . $vf, (string) file_get_contents($root . '/themes/minimal/views/' . $vf));
+}
+$tz->addFromString('views/blocks/hero.php', (string) file_get_contents($root . '/themes/minimal/views/blocks/hero.php'));
+$tz->addFromString('views/blocks/features.php', (string) file_get_contents($root . '/themes/minimal/views/blocks/features.php'));
+$tz->addFromString('assets/theme.css', 'body{}');
+$tz->close();
+
+$ti = new \Milagu\Core\Contract\ThemeInstaller($tmpDir . '/themes_installed', '1.0.0');
+$tiRes = $ti->installFromZip($themeZip);
+assertTrue($tiRes['ok'] && ($tiRes['slug'] ?? '') === 'custom-test', 'ThemeInstaller validates and installs clean zip');
+
+// 16. Menu CRUD
+$repo->addMenuItem('header', 'Docs', '/docs', 5);
+$headerLabels = array_column($repo->menus()['header'] ?? [], 'label');
+assertTrue(in_array('Docs', $headerLabels, true), 'Menu item added to header slot');
+
 echo "ALL SMOKE TESTS PASSED\n";

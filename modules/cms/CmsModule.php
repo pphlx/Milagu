@@ -8,15 +8,18 @@ use Milagu\Core\App;
 use Milagu\Core\Auth\Auth;
 use Milagu\Core\Content\Markdown;
 use Milagu\Core\Content\StaticCache;
+use Milagu\Core\Contract\ThemeInstaller;
 use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Contract\ViewContext;
 use Milagu\Core\Export\BundleExporter;
+use Milagu\Core\Export\BundleImporter;
 use Milagu\Core\Http\Csrf;
 use Milagu\Core\Http\DeployReceiver;
 use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
 use Milagu\Core\Http\Router;
+use Milagu\Core\Media\MediaManager;
 use Milagu\Core\Support\AuditLog;
 use Milagu\Core\Support\IntegrityChecker;
 use Milagu\Core\Support\PhpSecurityGate;
@@ -29,9 +32,12 @@ final class CmsModule
         private readonly CmsRepository $repo,
         private readonly Auth $auth,
         private readonly ThemeLoader $themes,
+        private readonly ThemeInstaller $themeInstaller,
         private readonly IntegrityChecker $integrity,
         private readonly DeployReceiver $deploy,
         private readonly BundleExporter $exporter,
+        private readonly BundleImporter $importer,
+        private readonly MediaManager $media,
         private readonly AuditLog $audit,
         private readonly RateLimiter $limiter,
         private readonly string $previewSecret,
@@ -57,15 +63,24 @@ final class CmsModule
         $router->get('/admin/themes', fn (Request $r): Response => $this->adminThemes());
         $router->post('/admin/themes/activate', fn (Request $r): Response => $this->handleActivateTheme($r));
         $router->post('/admin/themes/tokens', fn (Request $r): Response => $this->handleSaveTokens($r));
+        $router->post('/admin/themes/upload', fn (Request $r): Response => $this->handleUploadTheme($r));
         $router->get('/admin/content', fn (Request $r): Response => $this->adminContent());
         $router->get('/admin/content/edit', fn (Request $r): Response => $this->adminEditContent($r));
         $router->post('/admin/content/save', fn (Request $r): Response => $this->handleSaveContent($r));
         $router->post('/admin/content/publish', fn (Request $r): Response => $this->handlePublishContent($r));
         $router->post('/admin/content/rollback', fn (Request $r): Response => $this->handleRollbackContent($r));
+        $router->get('/admin/menus', fn (Request $r): Response => $this->adminMenus());
+        $router->post('/admin/menus/add', fn (Request $r): Response => $this->handleAddMenuItem($r));
+        $router->post('/admin/menus/delete', fn (Request $r): Response => $this->handleDeleteMenuItem($r));
+        $router->get('/admin/media', fn (Request $r): Response => $this->adminMedia());
+        $router->post('/admin/media/upload', fn (Request $r): Response => $this->handleUploadMedia($r));
+        $router->get('/admin/releases', fn (Request $r): Response => $this->adminReleases());
+        $router->post('/admin/releases/rollback', fn (Request $r): Response => $this->handleRollbackRelease($r));
         $router->get('/admin/agents', fn (Request $r): Response => $this->adminAgents());
         $router->post('/admin/agents/issue', fn (Request $r): Response => $this->handleIssueAgent($r));
         $router->post('/admin/agents/revoke', fn (Request $r): Response => $this->handleRevokeAgent($r));
         $router->post('/admin/export', fn (Request $r): Response => $this->handleExport($r));
+        $router->post('/admin/import', fn (Request $r): Response => $this->handleImport($r));
 
         // Catch-all CMS page slug
         $router->get('/{slug}', fn (Request $r): Response => $this->renderPublic((string) ($r->params['slug'] ?? ''), 'page'));
@@ -416,6 +431,134 @@ final class CmsModule
             $this->audit->record((string) $user['email'], 'content.published', $slug);
         }
         return Response::redirect('/admin/content');
+    }
+
+    private function handleUploadTheme(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $file = $_FILES['theme_zip'] ?? null;
+        if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
+            $res = $this->themeInstaller->installFromZip($file['tmp_name']);
+            if ($res['ok']) {
+                $this->audit->record((string) $user['email'], 'theme.installed', (string) ($res['slug'] ?? ''));
+            }
+        }
+        return Response::redirect('/admin/themes');
+    }
+
+    private function adminMenus(): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        return Response::html(AdminViews::menus($user, Csrf::token(), $this->repo->menus()));
+    }
+
+    private function handleAddMenuItem(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $slot = trim((string) ($request->body['slot'] ?? 'header'));
+        $label = trim((string) ($request->body['label'] ?? ''));
+        $url = trim((string) ($request->body['url'] ?? ''));
+        $order = (int) ($request->body['sort_order'] ?? 10);
+        if ($label !== '' && $url !== '') {
+            $this->repo->addMenuItem($slot, $label, $url, $order);
+            $this->audit->record((string) $user['email'], 'menu.item_added', $slot, ['label' => $label, 'url' => $url]);
+        }
+        return Response::redirect('/admin/menus');
+    }
+
+    private function handleDeleteMenuItem(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        if ($id > 0) {
+            $this->repo->deleteMenuItem($id);
+            $this->audit->record((string) $user['email'], 'menu.item_deleted', (string) $id);
+        }
+        return Response::redirect('/admin/menus');
+    }
+
+    private function adminMedia(): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        return Response::html(AdminViews::media($user, Csrf::token(), $this->media->listAll()));
+    }
+
+    private function handleUploadMedia(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $file = $_FILES['media_file'] ?? null;
+        if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
+            $res = $this->media->store(
+                (string) ($file['name'] ?? ''),
+                $file['tmp_name'],
+                (int) ($file['size'] ?? 0),
+                (string) $user['email'],
+                true
+            );
+            if ($res['ok']) {
+                $this->audit->record((string) $user['email'], 'media.uploaded', (string) ($res['filename'] ?? ''));
+            }
+        }
+        return Response::redirect('/admin/media');
+    }
+
+    private function adminReleases(): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        return Response::html(AdminViews::releases($user, Csrf::token(), $this->deploy->listReleases(), $this->deploy->activeRelease()));
+    }
+
+    private function handleRollbackRelease(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $releaseId = (string) ($request->body['release_id'] ?? '');
+        if ($releaseId !== '') {
+            $this->deploy->rollback($releaseId, (string) $user['email']);
+        }
+        return Response::redirect('/admin/releases');
+    }
+
+    private function handleImport(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        $file = $_FILES['export_zip'] ?? null;
+        if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
+            $res = $this->importer->importFromFile($file['tmp_name'], (string) $user['email'], false);
+            if ($res['ok']) {
+                $this->audit->record((string) $user['email'], 'site.imported', '', [
+                    'items' => $res['itemsImported'],
+                    'media' => $res['mediaImported'],
+                ]);
+            }
+        }
+        return Response::redirect('/admin');
     }
 
     private function handleExport(Request $request): Response

@@ -66,11 +66,18 @@ final class AdminViews
               <div class="card"><h3>Active Release</h3><p><strong>{$relText}</strong></p><p class="muted">Stored releases: {$relCount}</p></div>
             </div>
             <div class="card">
-              <h2>Portable Export</h2>
-              <form method="post" action="/admin/export">
-                <input type="hidden" name="_csrf" value="{$csrf}">
-                <button type="submit">Download Site Export (.zip)</button>
-              </form>
+              <h2>Portable Export &amp; Migrate</h2>
+              <div class="grid">
+                <form method="post" action="/admin/export">
+                  <input type="hidden" name="_csrf" value="{$csrf}">
+                  <button type="submit">Download Site Export (.zip)</button>
+                </form>
+                <form method="post" action="/admin/import" enctype="multipart/form-data">
+                  <input type="hidden" name="_csrf" value="{$csrf}">
+                  <input type="file" name="export_zip" accept=".zip" required>
+                  <button type="submit" style="margin-top:8px">Import &amp; Verify Bundle</button>
+                </form>
+              </div>
             </div>
             <div class="card">
               <h2>Recent Audit Log</h2>
@@ -124,7 +131,13 @@ final class AdminViews
                 . $inputs . '<button type="submit">Save Tokens</button></form></div>';
         }
 
-        return self::shell('Themes — Milagu', "<h1>Themes</h1><div class=\"grid\">{$cards}</div>{$tokenHtml}", $user, $csrf);
+        $uploadHtml = '<div class="card"><h2>Install Theme Pack (.zip)</h2>'
+            . '<form method="post" action="/admin/themes/upload" enctype="multipart/form-data">'
+            . '<input type="hidden" name="_csrf" value="' . $csrf . '">'
+            . '<input type="file" name="theme_zip" accept=".zip" required>'
+            . '<button type="submit" style="margin-top:8px">Validate &amp; Install Theme</button></form></div>';
+
+        return self::shell('Themes — Milagu', "<h1>Themes</h1><div class=\"grid\">{$cards}</div>{$uploadHtml}{$tokenHtml}", $user, $csrf);
     }
 
     /**
@@ -261,11 +274,105 @@ final class AdminViews
         return self::shell('Agents — Milagu', $body, $user, $csrf);
     }
 
+    /**
+     * @param array<string, mixed> $user
+     * @param array<string, list<array<string, mixed>>> $menus
+     */
+    public static function menus(array $user, string $csrf, array $menus): string
+    {
+        $rows = '';
+        foreach ($menus as $slot => $items) {
+            foreach ($items as $item) {
+                $id = (int) ($item['id'] ?? 0);
+                $rows .= '<tr><td><code>' . self::e($slot) . '</code></td><td>' . self::e($item['label'] ?? '')
+                    . '</td><td><code>' . self::e($item['url'] ?? '') . '</code></td><td>' . self::e($item['sort_order'] ?? 0)
+                    . '</td><td><form method="post" action="/admin/menus/delete" style="display:inline"><input type="hidden" name="_csrf" value="' . $csrf . '">'
+                    . '<input type="hidden" name="id" value="' . $id . '"><button type="submit">Remove</button></form></td></tr>';
+            }
+        }
+        $rows = $rows !== '' ? $rows : '<tr><td colspan="5" class="muted">No menu items configured.</td></tr>';
+        $body = <<<HTML
+            <h1>Navigation Menus</h1>
+            <div class="card">
+              <h2>Add Menu Link</h2>
+              <form method="post" action="/admin/menus/add">
+                <input type="hidden" name="_csrf" value="{$csrf}">
+                <label>Slot <input type="text" name="slot" value="header" required></label>
+                <label>Label <input type="text" name="label" placeholder="Docs" required></label>
+                <label>URL <input type="text" name="url" placeholder="/docs" required></label>
+                <label>Order <input type="number" name="sort_order" value="10"></label>
+                <button type="submit">Add Link</button>
+              </form>
+            </div>
+            <div class="card">
+              <table><thead><tr><th>Slot</th><th>Label</th><th>URL</th><th>Order</th><th>Action</th></tr></thead><tbody>{$rows}</tbody></table>
+            </div>
+        HTML;
+        return self::shell('Menus — Milagu', $body, $user, $csrf);
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     * @param list<array<string, mixed>> $items
+     */
+    public static function media(array $user, string $csrf, array $items): string
+    {
+        $rows = '';
+        foreach ($items as $item) {
+            $path = self::e($item['path'] ?? '');
+            $rows .= '<tr><td>' . self::e($item['filename'] ?? '') . '</td><td><a href="' . $path . '" target="_blank"><code>' . $path . '</code></a></td><td>'
+                . self::e($item['mime'] ?? '') . '</td><td class="muted">' . self::e($item['size_bytes'] ?? 0) . ' B</td></tr>';
+        }
+        $rows = $rows !== '' ? $rows : '<tr><td colspan="4" class="muted">No media uploaded yet.</td></tr>';
+        $body = <<<HTML
+            <h1>Media Library</h1>
+            <div class="card">
+              <h2>Upload File</h2>
+              <p class="muted">Allowed: JPG, PNG, WebP, GIF, sanitized SVG, PDF (max 10 MB). Executable files are blocked.</p>
+              <form method="post" action="/admin/media/upload" enctype="multipart/form-data">
+                <input type="hidden" name="_csrf" value="{$csrf}">
+                <input type="file" name="media_file" required>
+                <button type="submit" style="margin-top:8px">Upload</button>
+              </form>
+            </div>
+            <div class="card">
+              <table><thead><tr><th>Original Name</th><th>Public Path</th><th>MIME</th><th>Size</th></tr></thead><tbody>{$rows}</tbody></table>
+            </div>
+        HTML;
+        return self::shell('Media — Milagu', $body, $user, $csrf);
+    }
+
+    /**
+     * @param array<string, mixed> $user
+     * @param list<string> $releases
+     */
+    public static function releases(array $user, string $csrf, array $releases, ?string $activeRelease): string
+    {
+        $rows = '';
+        foreach ($releases as $rel) {
+            $safeRel = self::e($rel);
+            $action = ($rel === $activeRelease)
+                ? '<span class="ok">Active</span>'
+                : '<form method="post" action="/admin/releases/rollback" style="display:inline"><input type="hidden" name="_csrf" value="' . $csrf . '">'
+                    . '<input type="hidden" name="release_id" value="' . $safeRel . '"><button type="submit">Rollback Here</button></form>';
+            $rows .= '<tr><td><code>' . $safeRel . '</code></td><td>' . $action . '</td></tr>';
+        }
+        $rows = $rows !== '' ? $rows : '<tr><td colspan="2" class="muted">No atomic releases deployed yet (running direct checkout).</td></tr>';
+        $body = <<<HTML
+            <h1>Releases &amp; Rollback</h1>
+            <p class="muted">Deployed via signed HTTPS webhook at <code>/_milagu/deploy</code>. Zero cPanel Git required.</p>
+            <div class="card">
+              <table><thead><tr><th>Release ID</th><th>Status</th></tr></thead><tbody>{$rows}</tbody></table>
+            </div>
+        HTML;
+        return self::shell('Releases — Milagu', $body, $user, $csrf);
+    }
+
     /** @param array<string, mixed>|null $user */
     private static function shell(string $title, string $content, ?array $user, string $csrf): string
     {
         $nav = $user !== null
-            ? '<nav><a href="/admin">Dashboard</a><a href="/admin/content">Content</a><a href="/admin/themes">Themes</a><a href="/admin/agents">Agents</a><a href="/" target="_blank">View Site</a>'
+            ? '<nav><a href="/admin">Dashboard</a><a href="/admin/content">Content</a><a href="/admin/menus">Menus</a><a href="/admin/media">Media</a><a href="/admin/themes">Themes</a><a href="/admin/releases">Releases</a><a href="/admin/agents">Agents</a><a href="/" target="_blank">View Site</a>'
                 . '<form method="post" action="/admin/logout" style="display:inline"><input type="hidden" name="_csrf" value="' . $csrf . '"><button class="link" type="submit">Sign Out</button></form></nav>'
             : '';
         $safeTitle = self::e($title);

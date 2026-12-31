@@ -75,12 +75,34 @@ final class CmsRepository
         $menus = [];
         foreach ($this->db->fetchAll('SELECT id, slot FROM menus') as $menu) {
             $items = $this->db->fetchAll(
-                'SELECT label, url FROM menu_items WHERE menu_id = ? ORDER BY sort_order ASC, id ASC',
+                'SELECT id, label, url, sort_order FROM menu_items WHERE menu_id = ? ORDER BY sort_order ASC, id ASC',
                 [(int) $menu['id']]
             );
             $menus[(string) $menu['slot']] = $items;
         }
         return $menus;
+    }
+
+    public function addMenuItem(string $slot, string $label, string $url, int $sortOrder = 10): void
+    {
+        $menu = $this->db->fetchOne('SELECT id FROM menus WHERE slot = ?', [$slot]);
+        if ($menu === null) {
+            $this->db->execute('INSERT INTO menus (slot, label) VALUES (?, ?)', [$slot, ucfirst($slot) . ' Navigation']);
+            $menuId = (int) $this->db->lastInsertId();
+        } else {
+            $menuId = (int) $menu['id'];
+        }
+        $this->db->execute(
+            'INSERT INTO menu_items (menu_id, label, url, sort_order) VALUES (?, ?, ?, ?)',
+            [$menuId, trim($label), trim($url), $sortOrder]
+        );
+        $this->cache->flush();
+    }
+
+    public function deleteMenuItem(int $id): void
+    {
+        $this->db->execute('DELETE FROM menu_items WHERE id = ?', [$id]);
+        $this->cache->flush();
     }
 
     /** @return list<array<string, mixed>> */

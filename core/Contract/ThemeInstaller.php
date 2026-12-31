@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Milagu\Core\Contract;
+
+use ZipArchive;
+
+/**
+ * Installs a zipped Contract v1 theme pack safely into themes/<slug>/.
+ * Validates path traversal, theme.json schema, and requiresMilagu before touching themes/.
+ */
+final class ThemeInstaller
+{
+    public function __construct(
+        private readonly string $themesDir,
+        private readonly string $milaguVersion,
+    ) {
+    }
+
+    /**
+     * @return array{ok: bool, slug?: string, errors: list<string>}
+     */
+    public function installFromZip(string $zipPath): array
+    {
+        if (!class_exists(ZipArchive::class)) {
+            return ['ok' => false, 'errors' => ['PHP zip extension is required to install theme packs.']];
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            return ['ok' => false, 'errors' => ['Unable to open theme zip archive.']];
+        }
+
+        $stageDir = rtrim(sys_get_temp_dir(), '\\/') . '/milagu_theme_' . bin2hex(random_bytes(6));
+        try {
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $name = $zip->getNameIndex($i);
+                if (!is_string($name)) {
+                    return ['ok' => false, 'errors' => ['Corrupted zip entry.']];
+                }
+                $norm = str_replace('\\', '/', $name);
+                if (
+                    str_starts_with($norm, '/') ||
+                    str_contains($norm, '../') ||
+                    str_contains($norm, "\0") ||
+                    preg_match('/^[a-zA-Z]:/', $norm) === 1
+                ) {
+                    return ['ok' => false, 'errors' => ['Archive failed path-traversal check: ' . $name]];
+                }
+            }
+
+            if (!mkdir($stageDir, 0750, true) && !is_dir($stageDir)) {
+                return ['ok' => false, 'errors' => ['Unable to create staging directory.']];
+            }
+
+            if (!$zip->extractTo($stageDir)) {
+                return ['ok' => false, 'errors' => ['Failed to extract theme archive.']];
+            }
+
+            // Support either theme.json at root or inside a single top-level folder.
+            $themeRoot = $stageDir;
+            if (!is_file($themeRoot . '/theme.json')) {
+                $entries = array_values(array_filter(
+                    scandir($stageDir) ?: [],
+                    fn (string $e): bool => $e !== '.' && $e !== '..' && is_dir($stageDir . '/' . $e)
+                ));
+                if (count($entries) === 1 && is_file($stageDir . '/' . $entries[0] . '/theme.json')) {
+                    $themeRoot = $stageDir . '/' . $entries[0];
+                }
+            }
+
+            $errors = ThemeLoader::validateManifestFile($themeRoot . '/theme.json', $this->milaguVersion);
+            if ($errors !== []) {
+                return ['ok' => false, 'errors' => $errors];
+            }
+
+            $manifest = json_decode((string) file_get_contents($themeRoot . '/theme.json'), true);
+            $slug = (string) ($manifest['slug'] ?? '');
+            if (preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) !== 1) {
+                return ['ok' => false, 'errors' => ['Invalid theme slug in theme.json.']];
+            }
+
+            $dest = rtrim($this->themesDir, '\\/') . '/' . $slug;
+            if (is_dir($dest)) {
+                return ['ok' => false, 'errors' => ["Theme '{$slug}' already exists. Bump slug or remove existing theme first."]];
+            }
+
+            if (!is_dir($this->themesDir)) {
+                @mkdir($this->themesDir, 0750, true);
+            }
+
+            $this->copyDir($themeRoot, $dest);
+            return ['ok' => true, 'slug' => $slug, 'errors' => []];
+        } finally {
+            $zip->close();
+        }
+    }
+
+    private function copyDir(string $src, string $dst): void
+    {
+        if (!is_dir($dst)) {
+            @mkdir($dst, 0750, true);
+        }
+        foreach (scandir($src) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $s = $src . '/' . $entry;
+            $d = $dst . '/' . $entry;
+            if (is_dir($s)) {
+                $this->copyDir($s, $d);
+            } else {
+                copy($s, $d);
+            }
+        }
+    }
+}

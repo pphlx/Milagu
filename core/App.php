@@ -7,15 +7,18 @@ namespace Milagu\Core;
 use Milagu\Core\Api\AgentController;
 use Milagu\Core\Auth\Auth;
 use Milagu\Core\Content\StaticCache;
+use Milagu\Core\Contract\ThemeInstaller;
 use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Db\Database;
 use Milagu\Core\Db\Migrator;
 use Milagu\Core\Export\BundleExporter;
+use Milagu\Core\Export\BundleImporter;
 use Milagu\Core\Http\DeployReceiver;
 use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
 use Milagu\Core\Http\Router;
+use Milagu\Core\Media\MediaManager;
 use Milagu\Core\Support\AuditLog;
 use Milagu\Core\Support\IntegrityChecker;
 use Milagu\Core\Support\PhpSecurityGate;
@@ -127,7 +130,34 @@ final class App
         $cmsRepo = new CmsRepository($db, $cache);
         $previewSecret = $env->get('PREVIEW_SECRET', $env->get('APP_KEY', 'dev-preview-secret'));
         $exporter = new BundleExporter(self::VERSION, $cmsRepo, $rootDir . '/site/uploads');
+        $importer = new BundleImporter($cmsRepo, $rootDir . '/site/uploads');
+        $media = new MediaManager($db, $rootDir . '/site/uploads');
+        $themeInstaller = new ThemeInstaller($rootDir . '/themes', self::VERSION);
         $agent = new AgentController(self::VERSION, $auth, $cmsRepo, $themes, $integrity, $deploy, $audit, $previewSecret);
+
+        // Serve validated media uploads safely (no script execution).
+        $router->get('/media/{file}', function (Request $r) use ($media): Response {
+            $file = (string) ($r->params['file'] ?? '');
+            $path = $media->resolveSafePath($file);
+            if ($path === null) {
+                return Response::text('Not found', 404);
+            }
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            $mime = match ($ext) {
+                'jpg', 'jpeg' => 'image/jpeg',
+                'png' => 'image/png',
+                'webp' => 'image/webp',
+                'gif' => 'image/gif',
+                'svg' => 'image/svg+xml',
+                'pdf' => 'application/pdf',
+                default => 'application/octet-stream',
+            };
+            return new Response((string) file_get_contents($path), 200, [
+                'Content-Type' => $mime,
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'public, max-age=86400',
+            ]);
+        });
 
         $router->get('/.well-known/milagu-mcp.json', fn (Request $r): Response => $agent->mcpDescriptor($r));
         $router->get('/api/v1/agent/site', fn (Request $r): Response => $agent->inspectSite($r));
@@ -139,7 +169,7 @@ final class App
         $router->post('/api/v1/agent/publish', fn (Request $r): Response => $agent->publish($r));
         $router->post('/api/v1/agent/rollback', fn (Request $r): Response => $agent->rollback($r));
 
-        $cms = new CmsModule($cmsRepo, $auth, $themes, $integrity, $deploy, $exporter, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache');
+        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache');
         $cms->register($router);
 
         return new self($rootDir, $env, $router, $db, $themes, $integrity, $deploy, $audit);
