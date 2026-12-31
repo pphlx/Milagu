@@ -113,7 +113,7 @@ final class PqcSigner
         $signature = '';
         $ok = @openssl_sign($message, $signature, $privKey, 0);
         if ($ok !== true || $signature === '') {
-            throw new RuntimeException('OpenSSL PQC signing failed.');
+            throw new RuntimeException('OpenSSL PQC signing failed (requires PHP 8.4+ linked to OpenSSL 3.5+ / 4.0+).');
         }
         if (isset(self::ML_DSA_SIG_BYTES[$alg]) && strlen($signature) !== self::ML_DSA_SIG_BYTES[$alg]) {
             throw new RuntimeException("Unexpected {$alg} signature length: " . strlen($signature));

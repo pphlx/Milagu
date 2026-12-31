@@ -364,7 +364,7 @@ final class CmsRepository
             $existing = $db->fetchOne('SELECT id FROM content_items WHERE slug = ?', [$slug]);
             if ($existing === null) {
                 $db->execute(
-                    "INSERT INTO content_items (collection, slug, title, body_md, blocks_json, status, updated_at) VALUES (?, ?, ?, ?, ?, 'draft', ?)",
+                    "INSERT INTO content_items (collection, slug, title, body_md, blocks_json, excerpt, meta_description, status, updated_at) VALUES (?, ?, ?, ?, ?, '', '', 'draft', ?)",
                     [$collection, $slug, $title, $bodyMd, $blocksJson, $now]
                 );
                 $contentId = (int) $db->lastInsertId();

@@ -8,38 +8,55 @@ name: Deploy to Milagu
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Skip if deploy secrets are not configured
+        id: guard
+        env:
+          DEPLOY_URL: ${{ secrets.MILAGU_DEPLOY_URL }}
+          DEPLOY_SECRET: ${{ secrets.MILAGU_DEPLOY_SECRET }}
+        run: |
+          if [ -z "$DEPLOY_URL" ] || [ -z "$DEPLOY_SECRET" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "MILAGU_DEPLOY_URL / MILAGU_DEPLOY_SECRET not set; skipping deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.guard.outputs.configured == 'true'
 
       - name: Build release archive
+        if: steps.guard.outputs.configured == 'true'
         run: |
           RELEASE_ID="r-${{ github.run_number }}-${GITHUB_SHA::7}"
           echo "RELEASE_ID=$RELEASE_ID" >> "$GITHUB_ENV"
-          zip -r release.zip themes/ modules/ public/ -x '*.git*'
+          zip -r release.zip core/ themes/ modules/ public/ -x '*.git*'
           echo "ARCHIVE_SHA=$(sha256sum release.zip | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - name: Send signed HTTPS deploy to /_milagu/deploy
+        if: steps.guard.outputs.configured == 'true'
         env:
           DEPLOY_URL: ${{ secrets.MILAGU_DEPLOY_URL }}
           DEPLOY_SECRET: ${{ secrets.MILAGU_DEPLOY_SECRET }}
         run: |
           TS=$(date +%s)
           NONCE=$(openssl rand -hex 16)
-          ARCHIVE_B64=$(base64 -w 0 release.zip)
-          BODY=$(jq -nc \
+          base64 -w 0 release.zip > release.b64
+          jq -nc \
             --arg rid "$RELEASE_ID" \
             --arg commit "$GITHUB_SHA" \
             --arg sha "$ARCHIVE_SHA" \
-            --arg b64 "$ARCHIVE_B64" \
-            '{releaseId:$rid, commit:$commit, sha256:$sha, archiveBase64:$b64}')
-          SIG=$(printf '%s.%s.%s' "$TS" "$NONCE" "$BODY" | openssl dgst -sha256 -hmac "$DEPLOY_SECRET" | awk '{print $2}')
+            --rawfile b64 release.b64 \
+            '{releaseId:$rid, commit:$commit, sha256:$sha, archiveBase64:$b64}' > payload.json
+          SIG=$( (printf '%s.%s.' "$TS" "$NONCE"; cat payload.json) | openssl dgst -sha256 -hmac "$DEPLOY_SECRET" | awk '{print $2}')
           curl -fsSL -X POST "$DEPLOY_URL" \
             -H "Content-Type: application/json" \
             -H "X-Milagu-Timestamp: $TS" \
             -H "X-Milagu-Nonce: $NONCE" \
             -H "X-Milagu-Signature-256: sha256=$SIG" \
-            -d "$BODY"
+            --data-binary @payload.json
