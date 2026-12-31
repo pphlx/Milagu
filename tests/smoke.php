@@ -336,7 +336,7 @@ $remaining = $repo->listRevisions($ftsItem['contentId']);
 assertTrue($pruned > 0 && count($remaining) <= 6, 'Revision retention prunes old drafts while protecting live revision');
 
 $editHtml = \Milagu\Modules\Cms\AdminViews::editContent(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', $seoPage, $remaining, '/_preview');
-assertTrue(str_contains($editHtml, 'md-preview-tab') && str_contains($editHtml, '/admin/content/preview-md'), 'PPHLX editor renders live Markdown preview tab');
+assertTrue(str_contains($editHtml, 'md-preview-tab') && str_contains($editHtml, '/admin-assets/md-preview.js') && !str_contains($editHtml, '<script>'), 'PPHLX editor renders live Markdown preview tab via external script (strict CSP)');
 
 // 20. Atomic release pointer resolver, Ed25519 manifest verification, strict CSP, migrations UI & theme search
 $relBase = $tmpDir . '/releases_ptr';

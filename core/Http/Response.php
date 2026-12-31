@@ -51,8 +51,13 @@ final class Response
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'SAMEORIGIN',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
+            'Permissions-Policy' => 'geolocation=(), microphone=(), camera=()',
+            'Cross-Origin-Opener-Policy' => 'same-origin',
             'Content-Security-Policy' => "default-src 'self'; base-uri 'self'; form-action 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; frame-ancestors 'self'",
         ];
+        if ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') === '443')) {
+            $defaults['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+        }
 
         foreach (array_merge($defaults, $this->headers) as $name => $value) {
             header($name . ': ' . $value);

@@ -40,6 +40,9 @@ final class Auth
         return (int) $this->db->lastInsertId();
     }
 
+    /** @var string|null Precomputed dummy hash to equalize unknown-user login timing. */
+    private static ?string $dummyHash = null;
+
     /** @return array<string, mixed>|null */
     public function attemptLogin(string $email, string $password): ?array
     {
@@ -48,6 +51,8 @@ final class Auth
             [strtolower(trim($email))]
         );
         if ($user === null) {
+            self::$dummyHash ??= self::hashPassword('milagu-timing-equalizer');
+            password_verify($password, self::$dummyHash);
             $this->audit->record($email, 'auth.login_failed');
             return null;
         }
@@ -69,6 +74,18 @@ final class Auth
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
             $_SESSION = [];
+            if (ini_get('session.use_cookies')) {
+                $params = session_get_cookie_params();
+                setcookie(
+                    session_name(),
+                    '',
+                    time() - 42000,
+                    $params['path'],
+                    $params['domain'],
+                    $params['secure'],
+                    $params['httponly'],
+                );
+            }
             session_destroy();
         }
     }
