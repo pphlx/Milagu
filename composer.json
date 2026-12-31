@@ -1,6 +1,7 @@
 {
   "name": "pphlx/milagu",
   "description": "Modular, shared-hosting-first PHP web application platform — zero Node runtime, AOT themes, agent-first control plane.",
+  "homepage": "https://milagu.org",
   "type": "project",
   "license": "MIT",
   "require": {

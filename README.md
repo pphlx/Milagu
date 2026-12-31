@@ -1,5 +1,7 @@
 # Milagu
 
+**Website:** [milagu.org](https://milagu.org) · **Repository:** [github.com/pphlx/Milagu](https://github.com/pphlx/Milagu)
+
 **Milagu** is a modular, shared-hosting-first PHP web application platform — built for speed, clean ownership, and agent-first workflows with zero Node.js runtime in production.
 
 > **PPHLX** is the compiler. **Milagu** is the application platform. **CMS, Billing, Commerce, and Media** are modular apps & swappable themes built on top of it.

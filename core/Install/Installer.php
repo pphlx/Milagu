@@ -50,13 +50,13 @@ final class Installer
     private function runInstall(Request $request): Response
     {
         if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::html($this->renderForm(Csrf::token(), 'Invalid CSRF token. Please reload and try again.'), 403);
+            return Response::html($this->renderForm(Csrf::token(), 'Invalid CSRF token. Please reload and try again.', $request->body), 403);
         }
 
         $allowBackport = ($request->body['allow_backport'] ?? '') === '1';
         $phpCheck = PhpSecurityGate::evaluate(null, $allowBackport);
         if (!$phpCheck['ok']) {
-            return Response::html($this->renderForm(Csrf::token(), $phpCheck['message']), 412);
+            return Response::html($this->renderForm(Csrf::token(), $phpCheck['message'], $request->body), 412);
         }
 
         $siteName = trim((string) ($request->body['site_name'] ?? 'Milagu Site'));
@@ -75,16 +75,16 @@ final class Installer
             $driver = 'mysql';
         }
         if ($adminEmail === '' || !filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
-            return Response::html($this->renderForm(Csrf::token(), 'Please enter a valid admin email address.'), 422);
+            return Response::html($this->renderForm(Csrf::token(), 'Please enter a valid admin email address.', $request->body), 422);
         }
         if (strlen($adminPass) < 10) {
-            return Response::html($this->renderForm(Csrf::token(), 'Admin password must be at least 10 characters.'), 422);
+            return Response::html($this->renderForm(Csrf::token(), 'Admin password must be at least 10 characters.', $request->body), 422);
         }
 
         $themes = new ThemeLoader($this->rootDir . '/themes', App::VERSION);
         $themeErrors = ThemeLoader::validateManifestFile($this->rootDir . '/themes/' . $themeSlug . '/theme.json', App::VERSION);
         if ($themeErrors !== []) {
-            return Response::html($this->renderForm(Csrf::token(), 'Selected theme failed Contract v1 checks: ' . implode('; ', $themeErrors)), 422);
+            return Response::html($this->renderForm(Csrf::token(), 'Selected theme failed Contract v1 checks: ' . implode('; ', $themeErrors), $request->body), 422);
         }
 
         $dbConfig = [
@@ -107,7 +107,7 @@ final class Installer
             default => 'pdo_mysql',
         };
         if ($dbConfig['dsn'] === '' && !extension_loaded($requiredExt)) {
-            return Response::html($this->renderForm(Csrf::token(), "Missing required PHP extension: {$requiredExt}"), 412);
+            return Response::html($this->renderForm(Csrf::token(), "Missing required PHP extension: {$requiredExt}", $request->body), 412);
         }
 
         try {
@@ -183,7 +183,7 @@ final class Installer
 
             return Response::html($this->renderSuccess($siteName, $deploySecret, $adminEmail));
         } catch (Throwable $e) {
-            return Response::html($this->renderForm(Csrf::token(), 'Install failed: ' . $e->getMessage()), 500);
+            return Response::html($this->renderForm(Csrf::token(), 'Install failed: ' . $e->getMessage(), $request->body), 500);
         }
     }
 
@@ -227,8 +227,22 @@ final class Installer
         return '"' . str_replace('"', '\\"', $val) . '"';
     }
 
-    private function renderForm(string $csrf, string $error = ''): string
+    /** @param array<string, mixed> $old */
+    private function renderForm(string $csrf, string $error = '', array $old = []): string
     {
+        $siteName = self::e($old['site_name'] ?? 'Milagu Site');
+        $adminName = self::e($old['admin_name'] ?? 'Admin');
+        $adminEmail = self::e($old['admin_email'] ?? '');
+        $appEnv = (string) ($old['app_env'] ?? 'production');
+        $dbDriver = (string) ($old['db_driver'] ?? 'mysql');
+        $dbHost = self::e($old['db_host'] ?? '127.0.0.1');
+        $dbPort = self::e($old['db_port'] ?? ($dbDriver === 'pgsql' ? '5432' : '3306'));
+        $dbName = self::e($old['db_name'] ?? 'milagu_prod');
+        $dbUser = self::e($old['db_user'] ?? '');
+        $dbDsn = self::e($old['db_dsn'] ?? '');
+        $selectedTheme = (string) ($old['theme'] ?? 'editorial');
+        $phpGate = PhpSecurityGate::evaluate();
+
         $checksHtml = '';
         foreach ($this->environmentChecks() as $chk) {
             $cls = $chk['ok'] ? 'ok' : 'warn';
@@ -241,12 +255,22 @@ final class Installer
         foreach ($themes as $t) {
             if (!empty($t['valid'])) {
                 $slug = self::e($t['slug']);
-                $themeOpts .= '<option value="' . $slug . '">' . self::e($t['name']) . ' (v' . self::e($t['version']) . ')</option>';
+                $sel = ($t['slug'] === $selectedTheme) ? ' selected' : '';
+                $themeOpts .= '<option value="' . $slug . '"' . $sel . '>' . self::e($t['name']) . ' (v' . self::e($t['version']) . ')</option>';
             }
         }
         if ($themeOpts === '') {
             $themeOpts = '<option value="editorial">Editorial</option>';
         }
+
+        $envProdSel = $appEnv === 'production' ? ' selected' : '';
+        $envDevSel = $appEnv === 'dev' ? ' selected' : '';
+        $drvMysqlSel = $dbDriver === 'mysql' ? ' selected' : '';
+        $drvPgsqlSel = $dbDriver === 'pgsql' ? ' selected' : '';
+        $drvSqliteSel = $dbDriver === 'sqlite' ? ' selected' : '';
+        $backportHtml = $phpGate['status'] === 'unpatched'
+            ? '<label class="check"><input type="checkbox" name="allow_backport" value="1"> Acknowledge OS vendor PHP security backport (only if below patched floor)</label>'
+            : '';
 
         $errHtml = $error !== '' ? '<div class="err-box">' . self::e($error) . '</div>' : '';
         return <<<HTML
@@ -284,12 +308,12 @@ final class Installer
     <div class="card">
       <h2>2. Site &amp; Admin Account</h2>
       <div class="row">
-        <label>Site Name <input type="text" name="site_name" value="Milagu Site" required></label>
-        <label>Environment <select name="app_env"><option value="production" selected>production</option><option value="dev">dev</option></select></label>
+        <label>Site Name <input type="text" name="site_name" value="{$siteName}" required></label>
+        <label>Environment <select name="app_env"><option value="production"{$envProdSel}>production</option><option value="dev"{$envDevSel}>dev</option></select></label>
       </div>
       <div class="row">
-        <label>Admin Name <input type="text" name="admin_name" value="Admin" required></label>
-        <label>Admin Email <input type="email" name="admin_email" placeholder="you@example.com" required></label>
+        <label>Admin Name <input type="text" name="admin_name" value="{$adminName}" required></label>
+        <label>Admin Email <input type="email" name="admin_email" value="{$adminEmail}" placeholder="you@example.com" required></label>
       </div>
       <label>Admin Password (min 10 chars) <input type="password" name="admin_password" minlength="10" required></label>
       <div class="row">
@@ -299,25 +323,53 @@ final class Installer
     </div>
     <div class="card">
       <h2>3. Database</h2>
-      <label>Driver <select name="db_driver"><option value="mysql" selected>MySQL / MariaDB (Production Default)</option><option value="pgsql">PostgreSQL</option><option value="sqlite">SQLite (Local Development)</option></select></label>
-      <div class="row">
-        <label>Host <input type="text" name="db_host" value="127.0.0.1"></label>
-        <label>Port <input type="number" name="db_port" value="3306"></label>
+      <label>Driver <select id="db_driver" name="db_driver"><option value="mysql"{$drvMysqlSel}>MySQL / MariaDB (Production Default)</option><option value="pgsql"{$drvPgsqlSel}>PostgreSQL</option><option value="sqlite"{$drvSqliteSel}>SQLite (Local Development)</option></select></label>
+      <div id="remote-db-fields">
+        <div class="row">
+          <label>Host <input type="text" name="db_host" value="{$dbHost}"></label>
+          <label>Port <input id="db_port" type="number" name="db_port" value="{$dbPort}"></label>
+        </div>
+        <div class="row">
+          <label>Database Name <input type="text" name="db_name" value="{$dbName}"></label>
+          <label>Username <input type="text" name="db_user" value="{$dbUser}"></label>
+        </div>
+        <div class="row">
+          <label>Password <input type="password" name="db_pass"></label>
+          <label id="pg-tls-wrap">TLS Mode (Postgres) <select name="db_ssl_mode"><option value="prefer">prefer</option><option value="require">require</option><option value="verify-full">verify-full</option></select></label>
+        </div>
+        <label>Custom PDO DSN (optional, cloud/managed DBs) <input type="text" name="db_dsn" value="{$dbDsn}" placeholder="Leave blank unless using custom DSN"></label>
       </div>
-      <div class="row">
-        <label>Database Name <input type="text" name="db_name" value="milagu_prod"></label>
-        <label>Username <input type="text" name="db_user"></label>
-      </div>
-      <div class="row">
-        <label>Password <input type="password" name="db_pass"></label>
-        <label>TLS Mode (Postgres) <select name="db_ssl_mode"><option value="prefer">prefer</option><option value="require">require</option><option value="verify-full">verify-full</option></select></label>
-      </div>
-      <label>Custom PDO DSN (optional, cloud/managed DBs) <input type="text" name="db_dsn" placeholder="Leave blank unless using custom DSN"></label>
-      <label class="check"><input type="checkbox" name="allow_backport" value="1"> Acknowledge OS vendor PHP security backport (only if below patched floor)</label>
+      <p id="sqlite-note" class="muted" style="display:none;margin:4px 0 0">Stores data locally in <code>site/storage/dev.sqlite</code> — zero external database required.</p>
+      {$backportHtml}
     </div>
     <button type="submit">Install Milagu</button>
   </form>
 </div>
+<script>
+(function(){
+  var envSel = document.querySelector('select[name="app_env"]');
+  var drv = document.getElementById('db_driver');
+  var remote = document.getElementById('remote-db-fields');
+  var pgTls = document.getElementById('pg-tls-wrap');
+  var note = document.getElementById('sqlite-note');
+  var port = document.getElementById('db_port');
+  function sync(){
+    var v = drv.value;
+    remote.style.display = (v === 'sqlite') ? 'none' : 'block';
+    note.style.display = (v === 'sqlite') ? 'block' : 'none';
+    pgTls.style.display = (v === 'pgsql') ? 'block' : 'none';
+    if (v === 'pgsql' && port.value === '3306') port.value = '5432';
+    if (v === 'mysql' && port.value === '5432') port.value = '3306';
+  }
+  envSel.addEventListener('change', function(){
+    if (envSel.value === 'dev') drv.value = 'sqlite';
+    else if (envSel.value === 'production' && drv.value === 'sqlite') drv.value = 'mysql';
+    sync();
+  });
+  drv.addEventListener('change', sync);
+  sync();
+})();
+</script>
 </body>
 </html>
 HTML;
@@ -338,6 +390,7 @@ HTML;
   body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:48px 16px}
   .card{max-width:620px;margin:0 auto;background:#1e293b;border:1px solid #334155;border-radius:10px;padding:24px}
   code{background:#020617;padding:8px 10px;display:block;border-radius:6px;word-break:break-all;color:#38bdf8;margin:8px 0 16px}
+  .inline-code{display:inline;padding:2px 6px;margin:0}
   a.btn{display:inline-block;background:#0ea5e9;color:#082f49;text-decoration:none;padding:9px 16px;border-radius:6px;font-weight:700;margin-right:10px}
 </style>
 </head>
@@ -345,7 +398,7 @@ HTML;
 <div class="card">
   <h1>{$name} is live</h1>
   <p>Installer is now locked. Sign in with <strong>{$email}</strong>.</p>
-  <p><strong>Save your Deploy Secret once</strong> (add it as <code>DEPLOY_SECRET</code> in GitHub Actions for zero-cPanel deploys to <code>/_milagu/deploy</code>):</p>
+  <p><strong>Save your Deploy Secret once</strong> (add it as <code class="inline-code">DEPLOY_SECRET</code> in GitHub Actions for zero-cPanel deploys to <code class="inline-code">/_milagu/deploy</code>):</p>
   <code>{$secret}</code>
   <a class="btn" href="/admin">Open Admin</a>
   <a class="btn" href="/" style="background:#334155;color:#f8fafc">View Site</a>

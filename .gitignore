@@ -1,5 +1,6 @@
 # Runtime secrets & user data (never committed in Core)
 site/.env
+site/milagu.manifest.json
 site/storage/
 site/uploads/
 releases/

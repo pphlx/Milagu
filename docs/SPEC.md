@@ -1,6 +1,7 @@
 # Milagu Core v1 Specification
 
 **Category:** Modular PHP Web Application Platform  
+**Website:** `https://milagu.org`  
 **Repository:** `https://github.com/pphlx/Milagu.git`  
 **Contract Version:** `1`  
 **Runtime Target:** PHP 8.3+ (patched: `>=8.3.38`, `>=8.4.29`, `>=8.5.14`, or `>=8.6.1`; zero Node.js, zero `exec()` requirement, shared-hosting compatible)  
