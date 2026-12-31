@@ -5,6 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title><?= $ctx->e($ctx->page['title'] ?? $ctx->site['name']) ?> · <?= $ctx->e($ctx->site['name']) ?></title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" data-active-icon="/favicon.svg" data-inactive-icon="/favicon-inactive.svg">
+  <script src="/favicon-sync.js" defer></script>
   <?php if (!empty($ctx->page['meta_description'])): ?>
     <meta name="description" content="<?= $ctx->e($ctx->page['meta_description']) ?>">
   <?php elseif (!empty($ctx->site['tagline'])): ?>

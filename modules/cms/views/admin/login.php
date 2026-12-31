@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sign in — Milagu</title>
-  
+  <link rel="icon" type="image/svg+xml" href="/admin-assets/favicon.svg" data-active-icon="/admin-assets/favicon.svg" data-inactive-icon="/admin-assets/favicon-inactive.svg">
+  <script src="/admin-assets/theme-init.js" is:inline></script>
+  <script src="/favicon-sync.js" defer is:inline></script>
   <link rel="stylesheet" href="/admin-assets/admin.css">
   
 </head>
