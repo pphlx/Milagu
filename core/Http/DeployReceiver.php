@@ -8,6 +8,7 @@ use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Db\Database;
 use Milagu\Core\Db\Migrator;
 use Milagu\Core\Support\AuditLog;
+use Milagu\Core\Support\IntegrityChecker;
 use Milagu\Core\Support\PhpSecurityGate;
 use ZipArchive;
 
@@ -29,6 +30,8 @@ final class DeployReceiver
         private readonly bool $allowPhpBackport = false,
         private readonly ?Database $db = null,
         private readonly ?string $backupDir = null,
+        private readonly ?string $trustedPublicKey = null,
+        private readonly bool $requireSignedCore = false,
     ) {
     }
 
@@ -100,6 +103,7 @@ final class DeployReceiver
         $archiveB64 = (string) ($payload['archiveBase64'] ?? '');
         $expectedSha = strtolower((string) ($payload['sha256'] ?? ''));
         $commit = (string) ($payload['commit'] ?? '');
+        unset($payload); // Release decoded JSON array before base64_decode to cut peak RAM.
 
         if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/', $releaseId) !== 1) {
             return Response::json(['error' => 'Invalid releaseId format.'], 400);
@@ -130,7 +134,9 @@ final class DeployReceiver
 
         $tmpZip = rtrim($this->releasesDir, '\\/') . '/.tmp_' . bin2hex(random_bytes(8)) . '.zip';
         file_put_contents($tmpZip, $zipBytes);
+        unset($zipBytes);
 
+        $activated = false;
         try {
             $zip = new ZipArchive();
             if ($zip->open($tmpZip) !== true) {
@@ -142,6 +148,23 @@ final class DeployReceiver
                 return Response::json(['error' => 'Archive failed path-traversal safety checks.'], 422);
             }
             $zip->close();
+
+            // Optionally verify incoming release core integrity & PQC signature before activation.
+            if (($this->requireSignedCore || ($this->trustedPublicKey !== null && trim($this->trustedPublicKey) !== '')) && is_dir($targetDir . '/core')) {
+                $incomingChecker = new IntegrityChecker(
+                    $targetDir . '/core',
+                    $this->trustedPublicKey,
+                    $this->requireSignedCore,
+                );
+                $incomingStatus = $incomingChecker->verify();
+                if (!$incomingStatus['valid']) {
+                    $this->audit->record('deploy', 'deploy.signature_rejected', $releaseId, ['reason' => $incomingStatus['message']]);
+                    return Response::json([
+                        'error' => 'Incoming release failed core signature verification.',
+                        'details' => [$incomingStatus['message']],
+                    ], 422);
+                }
+            }
 
             // Pre-flight validate any bundled theme.json files before swapping live pointer.
             $themesDir = $targetDir . '/themes';
@@ -175,12 +198,12 @@ final class DeployReceiver
                     $this->audit->record('deploy', 'deploy.migration_failed', $releaseId, ['error' => $e->getMessage()]);
                     return Response::json([
                         'error' => 'Pre-flight database migration failed; active release unchanged.',
-                        'details' => [$e->getMessage()],
                     ], 500);
                 }
             }
 
             $this->writeAtomicPointer($releaseId);
+            $activated = true;
             $this->pruneOldReleases();
 
             $this->audit->record('deploy', 'deploy.activated', $releaseId, [
@@ -197,6 +220,9 @@ final class DeployReceiver
             ]);
         } finally {
             @unlink($tmpZip);
+            if (!$activated && is_dir($targetDir)) {
+                $this->removeReleaseDirSafely($targetDir);
+            }
         }
     }
 
@@ -206,7 +232,7 @@ final class DeployReceiver
             return false;
         }
         $targetDir = rtrim($this->releasesDir, '\\/') . '/' . $releaseId;
-        if (!is_dir($targetDir)) {
+        if (!is_dir($targetDir) || is_file($targetDir . '/.expired')) {
             return false;
         }
         $this->writeAtomicPointer($releaseId);
@@ -235,7 +261,8 @@ final class DeployReceiver
             if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
                 continue;
             }
-            if (is_dir($this->releasesDir . '/' . $entry)) {
+            $dir = $this->releasesDir . '/' . $entry;
+            if (is_dir($dir) && !is_file($dir . '/.expired')) {
                 $items[] = $entry;
             }
         }
@@ -351,8 +378,30 @@ final class DeployReceiver
                 continue;
             }
             $dir = rtrim($this->releasesDir, '\\/') . '/' . $rel;
-            // Mark expired releases for async/admin cleanup without aggressive deletion.
+            // Mark expired releases so they are hidden from listReleases()/rollback.
             @file_put_contents($dir . '/.expired', gmdate('c'));
         }
+    }
+
+    private function removeReleaseDirSafely(string $dir): void
+    {
+        $rootReal = realpath($this->releasesDir);
+        $targetReal = realpath($dir);
+        if ($rootReal === false || $targetReal === false || !str_starts_with($targetReal, $rootReal . DIRECTORY_SEPARATOR)) {
+            return;
+        }
+        $items = @scandir($targetReal) ?: [];
+        foreach ($items as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $targetReal . DIRECTORY_SEPARATOR . $entry;
+            if (is_link($path) || is_file($path)) {
+                @unlink($path);
+            } elseif (is_dir($path)) {
+                $this->removeReleaseDirSafely($path);
+            }
+        }
+        @rmdir($targetReal);
     }
 }

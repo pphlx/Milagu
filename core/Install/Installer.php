@@ -42,7 +42,23 @@ final class Installer
         }
 
         if ($request->method === 'POST') {
-            return $this->runInstall($request);
+            $lockFile = rtrim(sys_get_temp_dir(), '\\/') . '/milagu_install_' . hash('sha256', $this->rootDir) . '.lock';
+            $lockFp = @fopen($lockFile, 'c+');
+            if ($lockFp === false || !flock($lockFp, LOCK_EX)) {
+                if (is_resource($lockFp)) {
+                    fclose($lockFp);
+                }
+                return Response::html($this->renderForm(Csrf::token(), 'Another installation is in progress. Please retry.', $request->body), 429);
+            }
+            try {
+                if ($this->isInstalled()) {
+                    return Response::html('<h1>Milagu is already installed</h1><p>Delete nothing on production — sign in at <a href="/admin">/admin</a>.</p>', 403);
+                }
+                return $this->runInstall($request);
+            } finally {
+                flock($lockFp, LOCK_UN);
+                fclose($lockFp);
+            }
         }
 
         return Response::html($this->renderForm(Csrf::token()));
@@ -173,6 +189,10 @@ final class Installer
             }
 
             file_put_contents($this->envPath(), implode("\n", $envLines) . "\n", LOCK_EX);
+            @chmod($this->envPath(), 0600);
+            if ($driver === 'sqlite' && is_file($dbConfig['path'])) {
+                @chmod($dbConfig['path'], 0600);
+            }
 
             $manifest = [
                 'milaguVersion' => App::VERSION,
@@ -193,7 +213,10 @@ final class Installer
 
             return Response::html($this->renderSuccess($siteName, $deploySecret, $adminEmail));
         } catch (Throwable $e) {
-            return Response::html($this->renderForm(Csrf::token(), 'Install failed: ' . $e->getMessage(), $request->body), 500);
+            if (isset($audit)) {
+                $audit->record($adminEmail !== '' ? $adminEmail : 'install', 'site.install_failed', '', ['error' => $e->getMessage()]);
+            }
+            return Response::html($this->renderForm(Csrf::token(), 'Installation failed. Check database credentials, permissions, and storage logs.', $request->body), 500);
         }
     }
 

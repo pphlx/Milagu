@@ -39,8 +39,12 @@ final class AuditLog
             'meta' => $meta,
         ];
 
+        $isNew = !is_file($this->logPath);
         $line = json_encode($entry, JSON_UNESCAPED_SLASHES) . "\n";
         @file_put_contents($this->logPath, $line, FILE_APPEND | LOCK_EX);
+        if ($isNew && is_file($this->logPath)) {
+            @chmod($this->logPath, 0600);
+        }
     }
 
     /** @return list<array<string, mixed>> */

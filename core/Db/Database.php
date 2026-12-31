@@ -39,6 +39,12 @@ final class Database
         $password = (string) ($config['password'] ?? '');
 
         if ($customDsn !== '') {
+            if (preg_match('/[\r\n\0]/', $customDsn) === 1 || preg_match('/^(mysql|pgsql|sqlite):/i', $customDsn) !== 1) {
+                throw new RuntimeException('Custom PDO DSN must use mysql:, pgsql:, or sqlite: scheme.');
+            }
+            if (str_starts_with(strtolower($customDsn), 'mysql:') && defined('PDO::MYSQL_ATTR_LOCAL_INFILE')) {
+                $options[PDO::MYSQL_ATTR_LOCAL_INFILE] = false;
+            }
             $this->pdo = new PDO($customDsn, $username, $password, $options);
             return;
         }
@@ -69,6 +75,9 @@ final class Database
             $sslCa = (string) ($config['sslCa'] ?? '');
             if ($sslCa !== '' && defined('PDO::MYSQL_ATTR_SSL_CA')) {
                 $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+            }
+            if (defined('PDO::MYSQL_ATTR_LOCAL_INFILE')) {
+                $options[PDO::MYSQL_ATTR_LOCAL_INFILE] = false;
             }
             $this->pdo = new PDO($dsn, $username, $password, $options);
             $this->pdo->exec("SET sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'");

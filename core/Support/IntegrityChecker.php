@@ -85,6 +85,21 @@ final class IntegrityChecker
     {
         $manifestPath = rtrim($this->coreDir, '\\/') . '/core-manifest.json';
         if (!is_file($manifestPath)) {
+            if ($this->requireVerifiedSignature) {
+                return [
+                    'mode' => 'ejected',
+                    'valid' => false,
+                    'signed' => false,
+                    'pqc' => false,
+                    'algorithm' => PqcSigner::DEFAULT_ALGORITHM,
+                    'signatureValid' => false,
+                    'version' => null,
+                    'modified' => [],
+                    'missing' => ['core-manifest.json'],
+                    'added' => [],
+                    'message' => 'Strict signature verification required (REQUIRE_SIGNED_CORE=true), but core-manifest.json is missing.',
+                ];
+            }
             return [
                 'mode' => 'managed',
                 'valid' => true,

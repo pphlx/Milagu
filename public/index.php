@@ -50,6 +50,11 @@ if ($request->path === '/install') {
     exit;
 }
 
-$app = $factory();
-$response = $app->handle($request);
-$response->send();
+try {
+    $app = $factory();
+    $response = $app->handle($request);
+    $response->send();
+} catch (\Throwable $e) {
+    error_log('[Milagu] Unhandled exception: ' . $e->getMessage());
+    \Milagu\Core\Http\Response::html('<h1>500 — Internal Server Error</h1><p>Something went wrong. Please try again later.</p>', 500)->send();
+}

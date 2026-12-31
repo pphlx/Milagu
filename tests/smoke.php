@@ -638,4 +638,140 @@ assertTrue(!$strictRes['valid'] && $strictRes['mode'] === 'ejected', 'IntegrityC
 $hugeReq = new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], '', [], '127.0.0.1', [], true);
 assertTrue($deploy->handle($hugeReq)->status === 413, 'DeployReceiver rejects oversized body with 413');
 
+// 24. Final audit hardening regression tests
+// 24a. IntegrityChecker strict mode fails closed when core-manifest.json is missing
+$missingManDir = $tmpDir . '/missing_manifest_core';
+mkdir($missingManDir, 0750, true);
+file_put_contents($missingManDir . '/a.php', "<?php\n");
+$missingManRes = (new IntegrityChecker($missingManDir, null, true))->verify();
+assertTrue(!$missingManRes['valid'] && $missingManRes['mode'] === 'ejected' && $missingManRes['signatureValid'] === false, 'IntegrityChecker strict mode fails closed when core-manifest.json is missing');
+
+// 24b. BundleImporter requires data/cms.json in checksums & strips unsafe theme_tokens
+$noCmsChkZip = $tmpDir . '/no_cms_chk.zip';
+$ncz = new ZipArchive();
+$ncz->open($noCmsChkZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$ncz->addFromString('data/cms.json', $cmsJson);
+$ncz->addFromString('manifest.json', (string) json_encode(['checksums' => []]));
+$ncz->close();
+assertTrue(!$importer->importFromFile($noCmsChkZip, 'smoke', false)['ok'], 'BundleImporter rejects archive missing data/cms.json from manifest checksums');
+
+$badTokZip = $tmpDir . '/bad_tok_bundle.zip';
+$btz = new ZipArchive();
+$btz->open($badTokZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$badTokCms = (string) json_encode([
+    'settings' => [
+        'active_theme' => '../evil',
+        'theme_tokens' => json_encode(['accentColor' => '#fff;background:red']),
+    ],
+    'items' => [],
+]);
+$btz->addFromString('data/cms.json', $badTokCms);
+$btz->addFromString('manifest.json', (string) json_encode(['checksums' => ['data/cms.json' => hash('sha256', $badTokCms)]]));
+$btz->close();
+$dbTok = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+(new Migrator($dbTok, $tmpDir . '/btok'))->migrate($root . '/modules/cms/migrations');
+$repoTok = new CmsRepository($dbTok, new StaticCache($tmpDir . '/ctok'));
+$mediaTok = new \Milagu\Core\Media\MediaManager($dbTok, $tmpDir . '/utok');
+$impTok = new \Milagu\Core\Export\BundleImporter($repoTok, $tmpDir . '/utok', $themes, $mediaTok);
+$impTokRes = $impTok->importFromFile($badTokZip, 'smoke', false);
+assertTrue($impTokRes['ok'] && $repoTok->getSetting('active_theme', 'editorial') === 'editorial' && $repoTok->tokenOverrides() === [], 'BundleImporter rejects unsafe active_theme and CSS token values');
+
+// 24c. saveDraft does not mutate live title/collection of an already published page
+$liveDraft = $repo->saveDraft('post', 'home', 'Overwritten Title', 'Draft body', [], 'author@example.com', 'draft edit');
+$stillLive = $repo->findBySlug('home', false);
+assertTrue(($stillLive['title'] ?? '') === 'Welcome to Milagu' && ($stillLive['collection'] ?? '') === 'page', 'saveDraft preserves live published title and collection until publish()');
+assertTrue($liveDraft['revisionId'] > 0, 'saveDraft still records draft revision for approval');
+
+// 24d. AgentController rejects invalid collection & invalid preview slug
+$agentBadCol = $agent->upsertDraft(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/draft', [], [
+    'slug' => 'col-test',
+    'title' => 'Test',
+    'collection' => 'arbitrary',
+], '', ['authorization' => 'Bearer ' . $agentKey['token']], '127.0.0.1'));
+assertTrue($agentBadCol->status === 422, 'Agent upsert_draft rejects invalid collection');
+$agentBadSlug = $agent->previewUrl(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/preview', [], [
+    'slug' => '../secret',
+    'theme' => 'editorial',
+], '', ['authorization' => 'Bearer ' . $previewKey['token']], '127.0.0.1'));
+assertTrue($agentBadSlug->status === 422, 'Agent previewUrl rejects invalid content slug');
+
+// 24e. Markdown blocks protocol-relative // links and adds rel=noopener noreferrer to external links
+$mdSafe = Markdown::render('[phish](//evil.example/x) [ext](https://milagu.org)');
+assertTrue(!str_contains($mdSafe, '//evil.example') && str_contains($mdSafe, 'rel="noopener noreferrer"'), 'Markdown blocks protocol-relative // links and sets rel=noopener noreferrer');
+
+// 24f. DeployReceiver removes failed release dir & hides expired releases
+$badThemeZip = $tmpDir . '/bad_rel.zip';
+$brz = new ZipArchive();
+$brz->open($badThemeZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$brz->addFromString('themes/broken/theme.json', '{"slug":"broken"}');
+$brz->close();
+$brBytes = (string) file_get_contents($badThemeZip);
+$brPayload = (string) json_encode([
+    'releaseId' => 'r-failed-cleanup',
+    'commit' => 'deadbee',
+    'sha256' => hash('sha256', $brBytes),
+    'archiveBase64' => base64_encode($brBytes),
+]);
+$brTs = (string) time();
+$brNonce = 'nonce-bad-theme-1';
+$brSig = hash_hmac('sha256', "{$brTs}.{$brNonce}.{$brPayload}", $secret);
+$brRes = $deploy->handle(new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], $brPayload, [
+    'x-milagu-signature-256' => 'sha256=' . $brSig,
+    'x-milagu-timestamp' => $brTs,
+    'x-milagu-nonce' => $brNonce,
+], '127.0.0.1'));
+assertTrue($brRes->status === 422 && !is_dir($deployDir . '/r-failed-cleanup'), 'DeployReceiver cleans up failed release directory');
+
+mkdir($deployDir . '/r-expired-old', 0750, true);
+file_put_contents($deployDir . '/r-expired-old/.expired', gmdate('c'));
+assertTrue(!in_array('r-expired-old', $deploy->listReleases(), true) && !$deploy->rollback('r-expired-old', 'admin'), 'DeployReceiver excludes expired releases from listReleases and rollback');
+
+// 24g. Database rejects disallowed DSN schemes
+$badDsnScheme = false;
+try {
+    new Database(['dsn' => 'odbc:evil_driver']);
+} catch (\RuntimeException) {
+    $badDsnScheme = true;
+}
+assertTrue($badDsnScheme, 'Database rejects non-allowlisted custom PDO DSN scheme');
+
+// 24h. MediaManager blocks external url() and double-encoded SVG XSS while allowing internal #grad
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg><rect fill="url(https://evil.test/x.svg#a)"/></svg>'), 'Blocks external url() in SVG');
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg>&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;</svg>'), 'Blocks double-encoded script tag in SVG');
+assertTrue(!\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs><rect fill="url(#g)"/></svg>'), 'Allows local #id gradient url() in SVG');
+
+// 24i. Request::clientIp honors X-Forwarded-For only from configured trusted proxy IPs
+$spoofedReq = new \Milagu\Core\Http\Request('GET', '/', [], [], '', ['x-forwarded-for' => '1.2.3.4'], '203.0.113.5');
+assertTrue($spoofedReq->clientIp([]) === '203.0.113.5', 'Ignores X-Forwarded-For when TRUSTED_PROXIES is empty');
+assertTrue($spoofedReq->clientIp(['10.0.0.1']) === '203.0.113.5', 'Ignores X-Forwarded-For from untrusted peer');
+$proxiedReq = new \Milagu\Core\Http\Request('GET', '/', [], [], '', ['x-forwarded-for' => '9.9.9.9, 198.51.100.7, 10.0.0.2'], '10.0.0.1');
+assertTrue($proxiedReq->clientIp(['10.0.0.1', '10.0.0.2']) === '198.51.100.7', 'Walks X-Forwarded-For right-to-left skipping trusted proxies');
+
+// 24j. Sitemap cache version invalidates per-host cache on publish/unpublish/delete
+$hostCache = new StaticCache($tmpDir . '/cache_hosts_ver');
+$verRepo = new CmsRepository($db, $hostCache);
+$verCms = new \Milagu\Modules\Cms\CmsModule($verRepo, $auth, $themes, $ti, $checker, $deploy, $exporter, $importer, $media, $audit, $rbacLimiter, 'test-secret', $tmpDir . '/cache_hosts_ver');
+$verRouter = new \Milagu\Core\Http\Router();
+$verCms->register($verRouter);
+$smBefore = $verRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/sitemap.xml', [], [], '', ['host' => 'site.example'], '127.0.0.1'));
+$newPost = $verRepo->saveDraft('post', 'fresh-sitemap-post', 'Fresh Post', 'Body', [], 'smoke', 'init');
+$verRepo->publish('fresh-sitemap-post', $newPost['revisionId'], 'smoke');
+$smAfter = $verRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/sitemap.xml', [], [], '', ['host' => 'site.example'], '127.0.0.1'));
+assertTrue($smBefore !== null && !str_contains($smBefore->body, 'fresh-sitemap-post') && $smAfter !== null && str_contains($smAfter->body, 'fresh-sitemap-post'), 'Per-host sitemap cache invalidates immediately on publish');
+
+// 24k. Upload media enforces CSRF returning 403 instead of login redirect
+$_SESSION = $prevSession;
+$_SESSION['_milagu_user_id'] = $authorId;
+$_SESSION['_milagu_csrf'] = str_repeat('b', 64);
+$badUploadCsrf = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('POST', '/admin/media/upload', [], ['_csrf' => 'invalid'], '', [], '127.0.0.1'));
+assertTrue($badUploadCsrf?->status === 403, 'Media upload returns 403 on invalid CSRF');
+$_SESSION = $prevSession;
+
+// 24l. Env::load single-pass unescape preserves literal \" sequences
+$complexPass = 'ab\\"cd\\ef"gh';
+$qComplex = $quoteRef->invoke(null, $complexPass);
+$envComplexFile = $tmpDir . '/complex.env';
+file_put_contents($envComplexFile, "DB_PASS={$qComplex}\n");
+assertTrue(\Milagu\Core\Env::load($envComplexFile)->get('DB_PASS') === $complexPass, 'Env::load single-pass unescape preserves literal backslash-quote');
+
 echo "ALL SMOKE TESTS PASSED\n";

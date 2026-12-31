@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Milagu\Core\Export;
 
+use Milagu\Core\Content\BlockValidator;
+use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Media\MediaManager;
 use Milagu\Modules\Cms\CmsRepository;
 use RuntimeException;
@@ -25,6 +27,8 @@ final class BundleImporter
     public function __construct(
         private readonly CmsRepository $cms,
         private readonly string $uploadsDir,
+        private readonly ?ThemeLoader $themes = null,
+        private readonly ?MediaManager $media = null,
     ) {
     }
 
@@ -107,6 +111,14 @@ final class BundleImporter
                 return ['ok' => false, 'itemsImported' => 0, 'mediaImported' => 0, 'settingsImported' => 0, 'errors' => $errors];
             }
 
+            $hasJsonl = $zip->locateName('data/items.jsonl') !== false;
+            if (!array_key_exists('data/cms.json', $manifest['checksums'])) {
+                return ['ok' => false, 'itemsImported' => 0, 'mediaImported' => 0, 'settingsImported' => 0, 'errors' => ['data/cms.json is missing from manifest checksums.']];
+            }
+            if ($hasJsonl && !array_key_exists('data/items.jsonl', $manifest['checksums'])) {
+                return ['ok' => false, 'itemsImported' => 0, 'mediaImported' => 0, 'settingsImported' => 0, 'errors' => ['data/items.jsonl is missing from manifest checksums.']];
+            }
+
             $dataRaw = $zip->getFromName('data/cms.json');
             $data = is_string($dataRaw) ? json_decode($dataRaw, true) : null;
             if (!is_array($data)) {
@@ -114,7 +126,6 @@ final class BundleImporter
             }
 
             $settings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
-            $hasJsonl = $zip->locateName('data/items.jsonl') !== false;
             $legacyItems = is_array($data['items'] ?? null) ? $data['items'] : [];
             $mediaEntries = [];
             for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -140,15 +151,54 @@ final class BundleImporter
 
             $settingsImported = 0;
             foreach ($settings as $key => $val) {
-                if (!in_array((string) $key, self::ALLOWED_SETTINGS, true)) {
+                $k = (string) $key;
+                if (!in_array($k, self::ALLOWED_SETTINGS, true)) {
                     continue;
                 }
-                $this->cms->setSetting((string) $key, (string) $val);
+                $sval = (string) $val;
+                if ($k === 'active_theme' && preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $sval) !== 1) {
+                    continue;
+                }
+                if ($k === 'theme_tokens') {
+                    $decodedTokens = json_decode($sval, true);
+                    if (!is_array($decodedTokens)) {
+                        continue;
+                    }
+                    $safeTokens = [];
+                    $tokenDefs = [];
+                    if ($this->themes !== null) {
+                        try {
+                            $m = $this->themes->loadManifest($this->cms->activeTheme());
+                            $tokenDefs = is_array($m['tokens'] ?? null) ? $m['tokens'] : [];
+                        } catch (\Throwable) {
+                            $tokenDefs = [];
+                        }
+                    }
+                    foreach ($decodedTokens as $tk => $tv) {
+                        $tks = (string) $tk;
+                        $def = is_array($tokenDefs[$tks] ?? null) ? $tokenDefs[$tks] : [];
+                        if (ThemeLoader::isSafeTokenValue($tv, $def)) {
+                            $safeTokens[$tks] = trim((string) $tv);
+                        }
+                    }
+                    $sval = (string) json_encode($safeTokens, JSON_UNESCAPED_SLASHES);
+                }
+                $this->cms->setSetting($k, $sval);
                 $settingsImported++;
             }
 
+            $blockDefs = [];
+            if ($this->themes !== null) {
+                try {
+                    $manifestData = $this->themes->loadManifest($this->cms->activeTheme());
+                    $blockDefs = is_array($manifestData['blocks'] ?? null) ? $manifestData['blocks'] : [];
+                } catch (\Throwable) {
+                    $blockDefs = [];
+                }
+            }
+
             $itemsImported = 0;
-            $importOne = function (array $item) use ($actor, &$itemsImported): void {
+            $importOne = function (array $item) use ($actor, $blockDefs, &$itemsImported): void {
                 if (!isset($item['slug'], $item['title'])) {
                     return;
                 }
@@ -161,7 +211,25 @@ final class BundleImporter
                 if (!in_array($collection, ['page', 'post'], true)) {
                     $collection = 'page';
                 }
-                $blocks = is_array($item['blocks'] ?? null) ? $item['blocks'] : [];
+                $rawBlocks = is_array($item['blocks'] ?? null) ? $item['blocks'] : [];
+                $blocks = [];
+                if ($this->themes !== null && $blockDefs !== []) {
+                    foreach ($rawBlocks as $block) {
+                        if (!is_array($block) || !isset($block['type'])) {
+                            continue;
+                        }
+                        $type = (string) $block['type'];
+                        if (!isset($blockDefs[$type]) || !is_array($blockDefs[$type])) {
+                            continue;
+                        }
+                        $schema = is_array($blockDefs[$type]['schema'] ?? null) ? $blockDefs[$type]['schema'] : [];
+                        if (BlockValidator::validate($block['data'] ?? [], $schema) === []) {
+                            $blocks[] = $block;
+                        }
+                    }
+                } else {
+                    $blocks = $rawBlocks;
+                }
                 $saved = $this->cms->saveDraft(
                     $collection,
                     $slug,
@@ -221,16 +289,24 @@ final class BundleImporter
                     $tmpFile = rtrim(sys_get_temp_dir(), '\\/') . '/mlg_imp_' . bin2hex(random_bytes(6)) . '.' . $ext;
                     file_put_contents($tmpFile, $bytes, LOCK_EX);
                     try {
-                        if (function_exists('finfo_open')) {
-                            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                            $mime = $finfo !== false ? strtolower((string) finfo_file($finfo, $tmpFile)) : '';
-                            if ($mime !== '' && !in_array($mime, MediaManager::ALLOWED_TYPES[$ext], true)) {
-                                continue;
+                        if ($this->media !== null) {
+                            $stored = $this->media->store($rel, $tmpFile, strlen($bytes), $actor, false);
+                            if ($stored['ok']) {
+                                $mediaImported++;
                             }
+                        } else {
+                            if (function_exists('finfo_open')) {
+                                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                                $mime = $finfo !== false ? strtolower((string) finfo_file($finfo, $tmpFile)) : '';
+                                if ($mime !== '' && !in_array($mime, MediaManager::ALLOWED_TYPES[$ext], true)) {
+                                    continue;
+                                }
+                            }
+                            $safeStoredName = bin2hex(random_bytes(12)) . '.' . $ext;
+                            $dest = rtrim($this->uploadsDir, '\\/') . '/' . $safeStoredName;
+                            file_put_contents($dest, $bytes, LOCK_EX);
+                            $mediaImported++;
                         }
-                        $dest = rtrim($this->uploadsDir, '\\/') . '/' . $rel;
-                        file_put_contents($dest, $bytes, LOCK_EX);
-                        $mediaImported++;
                     } finally {
                         @unlink($tmpFile);
                     }

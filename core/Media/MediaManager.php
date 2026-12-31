@@ -94,7 +94,15 @@ final class MediaManager
         if (str_contains($content, "\0")) {
             return true;
         }
-        $normalized = html_entity_decode($content, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // Iteratively decode HTML entities to defeat double/nested entity obfuscation.
+        $normalized = $content;
+        for ($i = 0; $i < 3; $i++) {
+            $next = html_entity_decode($normalized, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($next === $normalized) {
+                break;
+            }
+            $normalized = $next;
+        }
         $patterns = [
             '/<\s*(script|foreignobject|iframe|object|embed|applet|meta|link|base|animate|set)\b/i',
             '/<!\s*(entity|doctype)\b/i',
@@ -102,6 +110,8 @@ final class MediaManager
             '/\b(javascript|vbscript)\s*:/i',
             '/\bdata\s*:\s*(text\/html|application\/xhtml|image\/svg)/i',
             '/\b(xlink:)?href\s*=\s*["\']?\s*(javascript|vbscript|data):/i',
+            '/@import\b|expression\s*\(/i',
+            '/url\s*\(\s*["\']?\s*(?!#)/i',
         ];
         foreach ($patterns as $pattern) {
             if (preg_match($pattern, $normalized) === 1 || preg_match($pattern, $content) === 1) {

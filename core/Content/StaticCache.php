@@ -48,6 +48,26 @@ final class StaticCache
         }
     }
 
+    public function sitemapVersion(): string
+    {
+        $verFile = rtrim($this->cacheDir, '\\/') . '/.sitemap_ver';
+        if (!is_file($verFile)) {
+            return '0';
+        }
+        $val = trim((string) @file_get_contents($verFile));
+        return $val !== '' ? $val : '0';
+    }
+
+    public function bumpSitemapVersion(): void
+    {
+        if (!is_dir($this->cacheDir)) {
+            @mkdir($this->cacheDir, 0750, true);
+        }
+        $verFile = rtrim($this->cacheDir, '\\/') . '/.sitemap_ver';
+        @file_put_contents($verFile, bin2hex(random_bytes(8)), LOCK_EX);
+        $this->forget('seo:sitemap.xml');
+    }
+
     /**
      * Targeted invalidation: removes only the affected page/post cache key
      * (and blog archive for posts) instead of flushing all cached pages.

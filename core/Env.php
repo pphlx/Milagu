@@ -30,7 +30,7 @@ final class Env
                     $val = trim(substr($trimmed, $eqPos + 1));
                     if (str_starts_with($val, '"') && str_ends_with($val, '"') && strlen($val) >= 2) {
                         $val = substr($val, 1, -1);
-                        $val = str_replace(['\\"', '\\\\'], ['"', '\\'], $val);
+                        $val = strtr($val, ['\\"' => '"', '\\\\' => '\\']);
                     } elseif (str_starts_with($val, "'") && str_ends_with($val, "'") && strlen($val) >= 2) {
                         $val = substr($val, 1, -1);
                     }

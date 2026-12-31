@@ -299,7 +299,7 @@ final class CmsRepository
         if ($affected > 0) {
             $this->search->removeItem((int) $item['id']);
             $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
-            $this->cache->forget('seo:sitemap.xml');
+            $this->cache->bumpSitemapVersion();
             return true;
         }
         return false;
@@ -319,7 +319,7 @@ final class CmsRepository
         });
         $this->search->removeItem($contentId);
         $this->cache->forgetContent($this->activeTheme(), $slug, $collection);
-        $this->cache->forget('seo:sitemap.xml');
+        $this->cache->bumpSitemapVersion();
         return true;
     }
 
@@ -358,10 +358,11 @@ final class CmsRepository
         string $summary = 'Draft saved',
     ): array {
         $now = gmdate('c');
+        $collection = in_array($collection, ['page', 'post'], true) ? $collection : 'page';
         $blocksJson = (string) json_encode($blocks, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
         return $this->db->transaction(function (Database $db) use ($collection, $slug, $title, $bodyMd, $blocksJson, $author, $summary, $now): array {
-            $existing = $db->fetchOne('SELECT id FROM content_items WHERE slug = ?', [$slug]);
+            $existing = $db->fetchOne('SELECT id, status FROM content_items WHERE slug = ?', [$slug]);
             if ($existing === null) {
                 $db->execute(
                     "INSERT INTO content_items (collection, slug, title, body_md, blocks_json, excerpt, meta_description, status, updated_at) VALUES (?, ?, ?, ?, ?, '', '', 'draft', ?)",
@@ -370,10 +371,13 @@ final class CmsRepository
                 $contentId = (int) $db->lastInsertId();
             } else {
                 $contentId = (int) $existing['id'];
-                $db->execute(
-                    'UPDATE content_items SET collection = ?, title = ?, updated_at = ? WHERE id = ?',
-                    [$collection, $title, $now, $contentId]
-                );
+                // Never mutate live published title/collection until publish() approval.
+                if (($existing['status'] ?? '') !== 'published') {
+                    $db->execute(
+                        'UPDATE content_items SET collection = ?, title = ?, updated_at = ? WHERE id = ?',
+                        [$collection, $title, $now, $contentId]
+                    );
+                }
             }
 
             $db->execute(
@@ -431,7 +435,7 @@ final class CmsRepository
         $this->search->syncItem($contentId, (string) $rev['title'], $slug, (string) $rev['body_md'], 'published');
         $this->pruneRevisions($contentId, self::DEFAULT_REVISION_KEEP);
         $this->cache->forgetContent($this->activeTheme(), $slug, (string) $item['collection']);
-        $this->cache->forget('seo:sitemap.xml');
+        $this->cache->bumpSitemapVersion();
         return true;
     }
 

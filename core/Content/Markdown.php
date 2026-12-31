@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Milagu\Core\Content;
 
+use Milagu\Core\Contract\ViewContext;
+
 /**
  * Safe minimal pure-PHP Markdown renderer.
  * Raw HTML is escaped by default and javascript:/data: links are blocked.
@@ -98,21 +100,19 @@ final class Markdown
         // Bold & italic
         $escaped = (string) preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $escaped);
         $escaped = (string) preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $escaped);
-        // Links (allow http, https, mailto, relative paths; block javascript:/data:)
+        // Links (reuse ViewContext::isSafeUrl: blocks javascript:, data:, vbscript:, //, and control chars)
         $escaped = (string) preg_replace_callback(
             '/\[([^\]]+)\]\(([^)]+)\)/',
             function (array $m): string {
                 $label = $m[1];
                 $url = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $lower = strtolower(trim($url));
-                if (
-                    str_starts_with($lower, 'https://') ||
-                    str_starts_with($lower, 'http://') ||
-                    str_starts_with($lower, 'mailto:') ||
-                    str_starts_with($lower, '/') ||
-                    str_starts_with($lower, '#')
-                ) {
-                    return '<a href="' . self::esc($url) . '">' . $label . '</a>';
+                if (ViewContext::isSafeUrl($url)) {
+                    $trimmed = trim($url);
+                    $lower = strtolower($trimmed);
+                    $rel = (str_starts_with($lower, 'https://') || str_starts_with($lower, 'http://'))
+                        ? ' rel="noopener noreferrer"'
+                        : '';
+                    return '<a href="' . self::esc($trimmed) . '"' . $rel . '>' . $label . '</a>';
                 }
                 return $label;
             },

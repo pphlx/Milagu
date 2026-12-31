@@ -47,6 +47,7 @@ final class CmsModule
         private readonly ?Migrator $migrator = null,
         private readonly string $migrationsDir = '',
         private readonly string $appUrl = '',
+        private readonly array $trustedProxies = [],
     ) {
         $this->cache = new StaticCache($cacheDir);
     }
@@ -131,7 +132,7 @@ final class CmsModule
 
     private function renderSearch(Request $request): Response
     {
-        if (!$this->limiter->allow('search:' . $request->ip, 60, 60)) {
+        if (!$this->limiter->allow('search:' . $request->clientIp($this->trustedProxies), 60, 60)) {
             return Response::text('Too many search requests.', 429);
         }
         $themeSlug = $this->repo->activeTheme();
@@ -168,7 +169,8 @@ final class CmsModule
     private function renderSitemap(Request $request): Response
     {
         $base = $this->canonicalBaseUrl($request);
-        $cacheKey = $this->appUrl !== '' ? 'seo:sitemap.xml' : 'seo:sitemap:' . hash('sha256', $base);
+        $ver = $this->cache->sitemapVersion();
+        $cacheKey = $this->appUrl !== '' ? 'seo:sitemap.xml' : 'seo:sitemap:' . $ver . ':' . hash('sha256', $base);
         $cached = $this->cache->get($cacheKey);
         if ($cached !== null) {
             return new Response($cached, 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'X-Milagu-Cache' => 'HIT']);
@@ -243,7 +245,7 @@ final class CmsModule
 
     private function renderPreview(Request $request): Response
     {
-        if (!$this->limiter->allow('preview:' . $request->ip, 60, 60)) {
+        if (!$this->limiter->allow('preview:' . $request->clientIp($this->trustedProxies), 60, 60)) {
             return Response::text('Too many preview requests.', 429);
         }
         $slug = (string) ($request->query['slug'] ?? 'home');
@@ -315,7 +317,7 @@ final class CmsModule
     private function handleLogin(Request $request): Response
     {
         $email = strtolower(trim((string) ($request->body['email'] ?? '')));
-        if (!$this->limiter->allow('login:' . $request->ip, 10, 300)) {
+        if (!$this->limiter->allow('login:' . $request->clientIp($this->trustedProxies), 10, 300)) {
             return Response::html(AdminViews::login(Csrf::token(), 'Too many attempts. Try again shortly.'), 429);
         }
         if ($email !== '' && !$this->limiter->allow('login_acct:' . hash('sha256', $email), 8, 900)) {
@@ -536,7 +538,12 @@ final class CmsModule
             return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
-        $this->themes->loadManifest($slug); // Validates Contract v1 before switching.
+        try {
+            $this->themes->loadManifest($slug); // Validates Contract v1 before switching.
+        } catch (\Throwable $e) {
+            Flash::set('error', 'Unable to activate theme: invalid or incompatible theme manifest.');
+            return Response::redirect('/admin/themes');
+        }
         $this->repo->setActiveTheme($slug);
         $this->audit->record((string) $user['email'], 'theme.activated', $slug);
         Flash::set('success', "Switched active theme to '{$slug}'. Cache cleared.");
@@ -596,6 +603,10 @@ final class CmsModule
 
         if (preg_match('/^[a-z0-9][a-z0-9-\/]{0,120}$/', $slug) !== 1 || $title === '') {
             Flash::set('error', 'Title and valid lowercase slug (letters, numbers, hyphens) are required.');
+            return Response::redirect('/admin/content');
+        }
+        if (!in_array($collection, ['page', 'post'], true)) {
+            Flash::set('error', "Collection must be 'page' or 'post'.");
             return Response::redirect('/admin/content');
         }
 
@@ -743,9 +754,9 @@ final class CmsModule
 
     private function handleUploadMedia(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor', 'author'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $file = $_FILES['media_file'] ?? null;
         if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
@@ -963,16 +974,17 @@ final class CmsModule
         if ($user instanceof Response) {
             return $user;
         }
-        $tmp = sys_get_temp_dir() . '/milagu-export-' . gmdate('Ymd-His') . '.zip';
-        $this->exporter->exportToFile($tmp);
-        $bytes = (string) file_get_contents($tmp);
-        @unlink($tmp);
+        $tmp = rtrim(sys_get_temp_dir(), '\\/') . '/milagu-export-' . bin2hex(random_bytes(8)) . '.zip';
+        try {
+            $this->exporter->exportToFile($tmp);
+        } catch (\Throwable) {
+            @unlink($tmp);
+            Flash::set('error', 'Export failed. Check storage permissions and PHP zip extension.');
+            return Response::redirect('/admin');
+        }
 
         $this->audit->record((string) $user['email'], 'site.exported');
-        return new Response($bytes, 200, [
-            'Content-Type' => 'application/zip',
-            'Content-Disposition' => 'attachment; filename="milagu-export-' . gmdate('Ymd') . '.zip"',
-        ]);
+        return Response::downloadFile($tmp, 'milagu-export-' . gmdate('Ymd') . '.zip', 'application/zip', true);
     }
 
     /**

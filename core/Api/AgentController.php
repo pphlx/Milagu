@@ -132,6 +132,9 @@ final class AgentController
         if (preg_match('/^[a-z0-9][a-z0-9-\/]{0,120}$/', $slug) !== 1 || $title === '') {
             return Response::json(['error' => 'Valid slug and title are required.'], 422);
         }
+        if (!in_array($collection, ['page', 'post'], true)) {
+            return Response::json(['error' => "Collection must be 'page' or 'post'."], 422);
+        }
 
         // Validate every submitted block against active theme's JSON Schema.
         $manifest = $this->themes->loadManifest($this->cms->activeTheme());
@@ -203,6 +206,9 @@ final class AgentController
 
         $slug = trim((string) ($request->body['slug'] ?? 'home'));
         $theme = trim((string) ($request->body['theme'] ?? $this->cms->activeTheme()));
+        if (preg_match('/^[a-z0-9][a-z0-9-\/]{0,120}$/', $slug) !== 1) {
+            return Response::json(['error' => 'Invalid content slug.'], 422);
+        }
         if (preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $theme) !== 1) {
             return Response::json(['error' => 'Invalid theme slug.'], 422);
         }

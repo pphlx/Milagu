@@ -109,6 +109,33 @@ final class Request
         );
     }
 
+    /**
+     * Resolves the client IP safely when TRUSTED_PROXIES is configured (exact IPs only).
+     * Walks X-Forwarded-For right-to-left and returns the first IP not in $trustedProxies.
+     *
+     * @param list<string> $trustedProxies
+     */
+    public function clientIp(array $trustedProxies = []): string
+    {
+        if ($trustedProxies === [] || !in_array($this->ip, $trustedProxies, true)) {
+            return $this->ip;
+        }
+        $xff = $this->header('x-forwarded-for');
+        if ($xff === '') {
+            return $this->ip;
+        }
+        $parts = array_reverse(array_map('trim', explode(',', $xff)));
+        foreach ($parts as $candidate) {
+            if (filter_var($candidate, FILTER_VALIDATE_IP) === false) {
+                continue;
+            }
+            if (!in_array($candidate, $trustedProxies, true)) {
+                return $candidate;
+            }
+        }
+        return $this->ip;
+    }
+
     public function header(string $name, string $default = ''): string
     {
         return $this->headers[strtolower($name)] ?? $default;

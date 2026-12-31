@@ -47,11 +47,25 @@ final class App
         $codeDir = $codeDir ?? $rootDir;
         $env = Env::load($rootDir . '/site/.env');
 
+        if (!$env->isDev() && PHP_SAPI !== 'cli') {
+            @ini_set('display_errors', '0');
+            @ini_set('display_startup_errors', '0');
+        }
+
+        $appUrl = $env->get('APP_URL');
+        $isAppHttps = str_starts_with(strtolower($appUrl), 'https://');
+        Response::setForceHsts($isAppHttps);
+
+        $trustedProxies = array_values(array_filter(
+            array_map('trim', explode(',', $env->get('TRUSTED_PROXIES'))),
+            static fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP) !== false
+        ));
+
         // Configure secure sessions on web requests (proxy/APP_URL aware).
         if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
             $isHttps = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
                 || (($_SERVER['SERVER_PORT'] ?? '') === '443')
-                || str_starts_with(strtolower($env->get('APP_URL')), 'https://');
+                || $isAppHttps;
             session_set_cookie_params([
                 'httponly' => true,
                 'samesite' => 'Lax',
@@ -69,10 +83,11 @@ final class App
         } elseif ($pubkey === '' && is_file($codeDir . '/core/release-pubkey.hex')) {
             $pubkey = trim((string) file_get_contents($codeDir . '/core/release-pubkey.hex'));
         }
+        $requireSignedCore = $env->getBool('REQUIRE_SIGNED_CORE', false);
         $integrity = new IntegrityChecker(
             $codeDir . '/core',
             $pubkey !== '' ? $pubkey : null,
-            $env->getBool('REQUIRE_SIGNED_CORE', false),
+            $requireSignedCore,
         );
         $db = Database::fromEnv($env, $rootDir);
 
@@ -92,12 +107,20 @@ final class App
             allowPhpBackport: $env->getBool('ALLOW_PHP_BACKPORT', false),
             db: $db,
             backupDir: $rootDir . '/site/storage/backups',
+            trustedPublicKey: $pubkey !== '' ? $pubkey : null,
+            requireSignedCore: $requireSignedCore,
         );
 
         $router = new Router();
 
-        // Health & PHP security status
-        $router->get('/_milagu/health', function (Request $r) use ($env, $integrity, $db): Response {
+        // Health endpoint: minimal public response; full diagnostics require admin session or schema:read bearer token.
+        $router->get('/_milagu/health', function (Request $r) use ($env, $integrity, $db, $auth): Response {
+            $user = $auth->currentUser();
+            $authorized = ($user !== null && strtolower((string) ($user['role'] ?? '')) === 'admin')
+                || $auth->verifyAgentKey($r->bearerToken(), 'schema:read') !== null;
+            if (!$authorized) {
+                return Response::json(['ok' => true]);
+            }
             $intStatus = $integrity->verify();
             return Response::json([
                 'ok' => true,
@@ -110,8 +133,8 @@ final class App
         });
 
         // Signed deploy receiver (rate-limited)
-        $router->post('/_milagu/deploy', function (Request $r) use ($deploy, $limiter): Response {
-            if (!$limiter->allow('deploy:' . $r->ip, 20, 60)) {
+        $router->post('/_milagu/deploy', function (Request $r) use ($deploy, $limiter, $trustedProxies): Response {
+            if (!$limiter->allow('deploy:' . $r->clientIp($trustedProxies), 20, 60)) {
                 return Response::json(['error' => 'Rate limit exceeded.'], 429);
             }
             return $deploy->handle($r);
@@ -195,8 +218,8 @@ final class App
             $previewSecret = bin2hex(random_bytes(32));
         }
         $exporter = new BundleExporter(self::VERSION, $cmsRepo, $rootDir . '/site/uploads');
-        $importer = new BundleImporter($cmsRepo, $rootDir . '/site/uploads');
         $media = new MediaManager($db, $rootDir . '/site/uploads');
+        $importer = new BundleImporter($cmsRepo, $rootDir . '/site/uploads', $themes, $media);
         $themeInstaller = new ThemeInstaller($codeDir . '/themes', self::VERSION);
         $agent = new AgentController(self::VERSION, $auth, $cmsRepo, $themes, $integrity, $deploy, $audit, $previewSecret);
 
@@ -229,9 +252,9 @@ final class App
             return new Response((string) file_get_contents($path), 200, $headers);
         });
 
-        $agentGuard = static function (callable $handler) use ($limiter): callable {
-            return static function (Request $r) use ($handler, $limiter): Response {
-                if (!$limiter->allow('agent:' . $r->ip, 120, 60)) {
+        $agentGuard = static function (callable $handler) use ($limiter, $trustedProxies): callable {
+            return static function (Request $r) use ($handler, $limiter, $trustedProxies): Response {
+                if (!$limiter->allow('agent:' . $r->clientIp($trustedProxies), 120, 60)) {
                     return Response::json(['error' => 'Rate limit exceeded.'], 429);
                 }
                 return $handler($r);
@@ -248,7 +271,7 @@ final class App
         $router->post('/api/v1/agent/publish', $agentGuard(fn (Request $r): Response => $agent->publish($r)));
         $router->post('/api/v1/agent/rollback', $agentGuard(fn (Request $r): Response => $agent->rollback($r)));
 
-        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir, $env->get('APP_URL'));
+        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir, $appUrl, $trustedProxies);
         $cms->register($router);
 
         return new self($rootDir, $codeDir, $env, $router, $db, $themes, $integrity, $deploy, $audit);
