@@ -57,9 +57,7 @@ window.pphlx.desktop = {
     }
   }
 };
-(function(){var t=localStorage.getItem('mlg-theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();
-
-  (function(){
+(function(){
     function initMilaguAdmin(){
       var toggle = document.getElementById('mlg-theme-toggle');
       if (toggle && !toggle.dataset.bound) {
@@ -88,12 +86,25 @@ window.pphlx.desktop = {
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); }
           if (e.key === 'Escape') closeCmd();
         });
+        document.addEventListener('click', function(e){
+          var dismiss = e.target.closest ? e.target.closest('[data-dismiss="flash"]') : null;
+          if (dismiss && dismiss.parentElement) { dismiss.parentElement.remove(); return; }
+          var copyBtn = e.target.closest ? e.target.closest('[data-copy-url]') : null;
+          if (copyBtn && navigator.clipboard) {
+            navigator.clipboard.writeText(copyBtn.getAttribute('data-copy-url') || '');
+            copyBtn.textContent = 'Copied!';
+          }
+        });
+        document.addEventListener('submit', function(e){
+          var form = e.target;
+          var msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
+          if (msg && !window.confirm(msg)) { e.preventDefault(); }
+        });
       }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMilaguAdmin);
     else initMilaguAdmin();
   })();
-(function(){var t=localStorage.getItem('mlg-theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();
 
 // PPHLX Islands Runtime
 document.addEventListener("DOMContentLoaded", () => {

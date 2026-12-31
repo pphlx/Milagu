@@ -1,0 +1,50 @@
+# Milagu — Production Nginx Reference Configuration
+# Place inside your server { ... } block (with TLS / HTTP/2 enabled).
+
+root /var/www/milagu/public;
+index index.php;
+
+# Max upload size (match php.ini upload_max_filesize / post_max_size)
+client_max_body_size 16M;
+
+# Block direct access to internal directories and dotfiles
+location ~ ^/(core|modules|releases|site|tools|docs|tests)/ {
+    deny all;
+    return 403;
+}
+location ~ /\. {
+    deny all;
+    return 404;
+}
+
+# Static theme/admin assets served with long cache headers
+location ~* \.(?:css|js|svg|png|jpe?g|webp|gif|woff2|ico)$ {
+    try_files $uri /index.php?$query_string;
+    expires 7d;
+    add_header Cache-Control "public, immutable";
+    access_log off;
+}
+
+# Never execute PHP inside uploads (defense in depth)
+location ~* ^/media/.*\.php$ {
+    deny all;
+    return 403;
+}
+
+# Front controller — clean URLs for public site, Admin, Agent API, and deploy webhook
+location / {
+    try_files $uri $uri/ /index.php?$query_string;
+}
+
+location ~ \.php$ {
+    try_files $uri =404;
+    fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    fastcgi_index index.php;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+    fastcgi_param HTTP_PROXY "";
+    fastcgi_read_timeout 60;
+}
+
+# Optional: HSTS (enable only after confirming HTTPS works everywhere)
+# add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;

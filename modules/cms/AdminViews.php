@@ -160,8 +160,9 @@ final class AdminViews
     /**
      * @param array<string, mixed> $user
      * @param list<string> $releases
+     * @param list<string> $pendingMigrations
      */
-    public static function releases(array $user, string $csrf, array $releases, ?string $activeRelease): string
+    public static function releases(array $user, string $csrf, array $releases, ?string $activeRelease, array $pendingMigrations = []): string
     {
         return self::render('releases', [
             'pageTitle' => 'Releases — Milagu',
@@ -171,6 +172,7 @@ final class AdminViews
             'csrf' => $csrf,
             'releases' => $releases,
             'activeRelease' => $activeRelease,
+            'pendingMigrations' => $pendingMigrations,
         ]);
     }
 

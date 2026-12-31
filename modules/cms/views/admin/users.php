@@ -119,7 +119,7 @@
         <?php if (!empty($flash) && is_array($flash)): ?>
           <div class="mlg-flash <?php echo htmlspecialchars((string)($flash['type'] ?? 'info'), ENT_QUOTES, 'UTF-8'); ?>" role="status">
             <span><?php echo htmlspecialchars((string)($flash['message'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
-            <button class="mlg-flash-close" type="button" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+            <button class="mlg-flash-close" type="button" data-dismiss="flash" aria-label="Dismiss">&times;</button>
           </div>
         <?php endif; ?>
         
@@ -169,7 +169,7 @@
               <td class="mono mlg-muted"><?php echo htmlspecialchars(gmdate('Y-m-d', strtotime((string)($u['created_at'] ?? 'now')) ?: time()), ENT_QUOTES, 'UTF-8'); ?></td>
               <td style="text-align:right">
                 <?php if ((int)($u['id'] ?? 0) !== (int)($user['id'] ?? 0)): ?>
-                  <form method="post" action="/admin/users/delete" style="display:inline" onsubmit="return confirm('Remove this user?')">
+                  <form method="post" action="/admin/users/delete" style="display:inline" data-confirm="Remove this user?">
                     <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="id" value="<?php echo (int)($u['id'] ?? 0); ?>">
                     <button class="mlg-btn mlg-btn-danger mlg-btn-sm" type="submit">Remove</button>

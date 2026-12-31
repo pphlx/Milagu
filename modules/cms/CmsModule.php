@@ -11,6 +11,7 @@ use Milagu\Core\Content\StaticCache;
 use Milagu\Core\Contract\ThemeInstaller;
 use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Contract\ViewContext;
+use Milagu\Core\Db\Migrator;
 use Milagu\Core\Export\BundleExporter;
 use Milagu\Core\Export\BundleImporter;
 use Milagu\Core\Http\Csrf;
@@ -43,6 +44,8 @@ final class CmsModule
         private readonly RateLimiter $limiter,
         private readonly string $previewSecret,
         string $cacheDir,
+        private readonly ?Migrator $migrator = null,
+        private readonly string $migrationsDir = '',
     ) {
         $this->cache = new StaticCache($cacheDir);
     }
@@ -84,6 +87,7 @@ final class CmsModule
         $router->post('/admin/media/delete', fn (Request $r): Response => $this->handleDeleteMedia($r));
         $router->get('/admin/releases', fn (Request $r): Response => $this->adminReleases());
         $router->post('/admin/releases/rollback', fn (Request $r): Response => $this->handleRollbackRelease($r));
+        $router->post('/admin/releases/migrate', fn (Request $r): Response => $this->handleRunMigrations($r));
         $router->get('/admin/agents', fn (Request $r): Response => $this->adminAgents());
         $router->post('/admin/agents/issue', fn (Request $r): Response => $this->handleIssueAgent($r));
         $router->post('/admin/agents/revoke', fn (Request $r): Response => $this->handleRevokeAgent($r));
@@ -290,14 +294,18 @@ final class CmsModule
 
     private function handleLogin(Request $request): Response
     {
+        $email = strtolower(trim((string) ($request->body['email'] ?? '')));
         if (!$this->limiter->allow('login:' . $request->ip, 10, 300)) {
             return Response::html(AdminViews::login(Csrf::token(), 'Too many attempts. Try again shortly.'), 429);
+        }
+        if ($email !== '' && !$this->limiter->allow('login_acct:' . hash('sha256', $email), 8, 900)) {
+            return Response::html(AdminViews::login(Csrf::token(), 'Too many attempts for this account. Try again in 15 minutes.'), 429);
         }
         if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
             return Response::html(AdminViews::login(Csrf::token(), 'Invalid CSRF token.'), 403);
         }
         $user = $this->auth->attemptLogin(
-            (string) ($request->body['email'] ?? ''),
+            $email,
             (string) ($request->body['password'] ?? '')
         );
         if ($user === null) {
@@ -738,7 +746,35 @@ final class CmsModule
         if ($user === null) {
             return Response::redirect('/admin/login');
         }
-        return Response::html(AdminViews::releases($user, Csrf::token(), $this->deploy->listReleases(), $this->deploy->activeRelease()));
+        $pending = [];
+        if ($this->migrator !== null && $this->migrationsDir !== '') {
+            try {
+                $pending = $this->migrator->pending($this->migrationsDir);
+            } catch (\Throwable) {
+                $pending = [];
+            }
+        }
+        return Response::html(AdminViews::releases($user, Csrf::token(), $this->deploy->listReleases(), $this->deploy->activeRelease(), $pending));
+    }
+
+    private function handleRunMigrations(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::redirect('/admin/login');
+        }
+        if ($this->migrator === null || $this->migrationsDir === '') {
+            Flash::set('error', 'Migration runner is not configured.');
+            return Response::redirect('/admin/releases');
+        }
+        try {
+            $ran = $this->migrator->migrate($this->migrationsDir);
+            $this->audit->record((string) $user['email'], 'db.migrated', '', ['applied' => $ran]);
+            Flash::set('success', $ran === [] ? 'Database is already up to date.' : 'Applied ' . count($ran) . ' migration(s): ' . implode(', ', $ran));
+        } catch (\Throwable $e) {
+            Flash::set('error', 'Migration failed: ' . $e->getMessage());
+        }
+        return Response::redirect('/admin/releases');
     }
 
     private function handleRollbackRelease(Request $request): Response

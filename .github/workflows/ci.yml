@@ -17,8 +17,70 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: pdo, pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, openssl, zip, fileinfo
+          extensions: pdo, pdo_sqlite, pdo_mysql, pdo_pgsql, mbstring, openssl, zip, fileinfo, sodium
       - name: Lint PHP files
         run: find core modules public themes tools tests -name '*.php' -exec php -l {} +
-      - name: Run smoke tests
+      - name: Run smoke tests (SQLite)
         run: php tests/smoke.php
+
+  db-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: milagu_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_mysql, mbstring, openssl, zip, fileinfo, sodium
+      - name: Run MySQL 8.4 integration tests
+        env:
+          DB_DRIVER: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_NAME: milagu_test
+          DB_USER: root
+          DB_PASS: root
+        run: php tests/db_integration.php
+
+  db-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: milagu_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_pgsql, mbstring, openssl, zip, fileinfo, sodium
+      - name: Run PostgreSQL 16 integration tests
+        env:
+          DB_DRIVER: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_NAME: milagu_test
+          DB_USER: postgres
+          DB_PASS: root
+        run: php tests/db_integration.php

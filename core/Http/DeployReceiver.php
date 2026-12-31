@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Milagu\Core\Http;
 
 use Milagu\Core\Contract\ThemeLoader;
+use Milagu\Core\Db\Database;
+use Milagu\Core\Db\Migrator;
 use Milagu\Core\Support\AuditLog;
 use Milagu\Core\Support\PhpSecurityGate;
 use ZipArchive;
@@ -23,7 +25,31 @@ final class DeployReceiver
         private readonly int $keepReleases,
         private readonly AuditLog $audit,
         private readonly bool $allowPhpBackport = false,
+        private readonly ?Database $db = null,
+        private readonly ?string $backupDir = null,
     ) {
+    }
+
+    /**
+     * Resolves the currently active atomic release pointer safely.
+     *
+     * @return array{id: string, dir: string}|null
+     */
+    public static function resolveActiveRelease(string $releasesDir): ?array
+    {
+        $pointerFile = rtrim($releasesDir, '\\/') . '/active.php';
+        if (!is_file($pointerFile)) {
+            return null;
+        }
+        $id = include $pointerFile;
+        if (!is_string($id) || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/', $id) !== 1) {
+            return null;
+        }
+        $dir = rtrim($releasesDir, '\\/') . '/' . $id;
+        if (!is_dir($dir) || !is_file($dir . '/core/bootstrap.php')) {
+            return null;
+        }
+        return ['id' => $id, 'dir' => $dir];
     }
 
     public function handle(Request $request): Response
@@ -132,18 +158,37 @@ final class DeployReceiver
                 }
             }
 
+            // Run pending forward-only DB migrations bundled with the incoming release
+            // BEFORE flipping active.php, so failures never break the live site.
+            $appliedMigrations = [];
+            $migrationsDir = $targetDir . '/modules/cms/migrations';
+            if ($this->db !== null && is_dir($migrationsDir)) {
+                try {
+                    $migrator = new Migrator($this->db, $this->backupDir ?? rtrim($this->releasesDir, '\\/') . '/.backups');
+                    $appliedMigrations = $migrator->migrate($migrationsDir);
+                } catch (\Throwable $e) {
+                    $this->audit->record('deploy', 'deploy.migration_failed', $releaseId, ['error' => $e->getMessage()]);
+                    return Response::json([
+                        'error' => 'Pre-flight database migration failed; active release unchanged.',
+                        'details' => [$e->getMessage()],
+                    ], 500);
+                }
+            }
+
             $this->writeAtomicPointer($releaseId);
             $this->pruneOldReleases();
 
             $this->audit->record('deploy', 'deploy.activated', $releaseId, [
                 'commit' => $commit,
                 'sha256' => $actualSha,
+                'migrations' => $appliedMigrations,
             ]);
 
             return Response::json([
                 'ok' => true,
                 'releaseId' => $releaseId,
                 'sha256' => $actualSha,
+                'migrationsApplied' => $appliedMigrations,
             ]);
         } finally {
             @unlink($tmpZip);

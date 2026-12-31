@@ -12,6 +12,30 @@ final class Migrator
     ) {
     }
 
+    /** @return list<string> Names of migrations not yet applied. */
+    public function pending(string $migrationsDir): array
+    {
+        $this->ensureMigrationsTable();
+        $appliedRows = $this->db->fetchAll('SELECT name FROM milagu_migrations');
+        $applied = [];
+        foreach ($appliedRows as $row) {
+            $applied[(string) $row['name']] = true;
+        }
+        if (!is_dir($migrationsDir)) {
+            return [];
+        }
+        $files = glob(rtrim($migrationsDir, '\\/') . '/*.php') ?: [];
+        sort($files);
+        $pending = [];
+        foreach ($files as $file) {
+            $name = basename($file, '.php');
+            if (!isset($applied[$name])) {
+                $pending[] = $name;
+            }
+        }
+        return $pending;
+    }
+
     /**
      * Runs forward-only migrations from a directory of PHP files returning
      * callable(Database): void.

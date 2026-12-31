@@ -119,7 +119,7 @@
         <?php if (!empty($flash) && is_array($flash)): ?>
           <div class="mlg-flash <?php echo htmlspecialchars((string)($flash['type'] ?? 'info'), ENT_QUOTES, 'UTF-8'); ?>" role="status">
             <span><?php echo htmlspecialchars((string)($flash['message'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
-            <button class="mlg-flash-close" type="button" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+            <button class="mlg-flash-close" type="button" data-dismiss="flash" aria-label="Dismiss">&times;</button>
           </div>
         <?php endif; ?>
         
@@ -168,8 +168,8 @@
               <div class="mlg-media-name" title="<?php echo htmlspecialchars((string)($m['filename'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string)($m['filename'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
               <div class="mlg-muted"><?php echo number_format((int)($m['size_bytes'] ?? 0)); ?> B</div>
               <div class="mlg-media-actions">
-                <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="button" style="flex:1" onclick="navigator.clipboard.writeText('<?php echo htmlspecialchars((string)($m['path'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>');this.textContent='Copied!'">Copy URL</button>
-                <form method="post" action="/admin/media/delete" style="display:inline" onsubmit="return confirm('Delete this file permanently?')">
+                <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="button" style="flex:1" data-copy-url="<?php echo htmlspecialchars((string)($m['path'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">Copy URL</button>
+                <form method="post" action="/admin/media/delete" style="display:inline" data-confirm="Delete this file permanently?">
                   <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
                   <input type="hidden" name="id" value="<?php echo (int)($m['id'] ?? 0); ?>">
                   <button class="mlg-btn mlg-btn-danger mlg-btn-sm" type="submit">Del</button>

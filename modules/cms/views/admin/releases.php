@@ -119,7 +119,7 @@
         <?php if (!empty($flash) && is_array($flash)): ?>
           <div class="mlg-flash <?php echo htmlspecialchars((string)($flash['type'] ?? 'info'), ENT_QUOTES, 'UTF-8'); ?>" role="status">
             <span><?php echo htmlspecialchars((string)($flash['message'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
-            <button class="mlg-flash-close" type="button" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+            <button class="mlg-flash-close" type="button" data-dismiss="flash" aria-label="Dismiss">&times;</button>
           </div>
         <?php endif; ?>
         
@@ -128,6 +128,26 @@
       <h1 class="mlg-page-title">Releases &amp; Rollback</h1>
       <p class="mlg-page-desc">Atomic releases deployed via signed HTTPS webhook at <code class="inline">/_milagu/deploy</code> — zero cPanel Git required.</p>
     </div>
+  </div>
+
+  <div class="mlg-card" style="margin-bottom:20px">
+    <div class="mlg-card-head">
+      <h2 class="mlg-card-title">Database Migrations</h2>
+      <?php if (empty($pendingMigrations)): ?>
+        <span class="mlg-badge emerald">Up to date</span>
+      <?php else: ?>
+        <span class="mlg-badge amber"><?php echo count($pendingMigrations); ?> pending</span>
+      <?php endif; ?>
+    </div>
+    <?php if (empty($pendingMigrations)): ?>
+      <p class="mlg-muted" style="margin:0">All schema migrations are applied. Incoming webhook deploys run new migrations automatically before swapping live code.</p>
+    <?php else: ?>
+      <p class="mlg-muted" style="margin:0 0 12px">Pending: <?php echo htmlspecialchars(implode(', ', $pendingMigrations), ENT_QUOTES, 'UTF-8'); ?></p>
+      <form method="post" action="/admin/releases/migrate" data-confirm="Run pending database migrations now?">
+        <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
+        <button class="mlg-btn mlg-btn-primary mlg-btn-sm" type="submit">Run Pending Migrations</button>
+      </form>
+    <?php endif; ?>
   </div>
 
   <div class="mlg-card">

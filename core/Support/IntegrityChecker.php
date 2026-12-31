@@ -9,8 +9,30 @@ use RecursiveIteratorIterator;
 
 final class IntegrityChecker
 {
-    public function __construct(private readonly string $coreDir)
+    public function __construct(
+        private readonly string $coreDir,
+        private readonly ?string $trustedPublicKey = null,
+    ) {
+    }
+
+    /**
+     * Produces canonical bytes for PQC (ML-DSA-65 / SLH-DSA) signing & verification.
+     * Includes `algorithm` so attackers cannot strip or downgrade the signature scheme.
+     *
+     * @param array<string, mixed> $manifest
+     */
+    public static function canonicalPayload(array $manifest): string
     {
+        $files = is_array($manifest['files'] ?? null) ? $manifest['files'] : [];
+        ksort($files);
+        $payload = [
+            'name' => (string) ($manifest['name'] ?? 'milagu-core'),
+            'version' => (string) ($manifest['version'] ?? ''),
+            'algorithm' => strtolower(trim((string) ($manifest['algorithm'] ?? PqcSigner::DEFAULT_ALGORITHM))),
+            'generatedAt' => (string) ($manifest['generatedAt'] ?? ''),
+            'files' => $files,
+        ];
+        return (string) json_encode($payload, JSON_UNESCAPED_SLASHES);
     }
 
     /**
@@ -51,10 +73,12 @@ final class IntegrityChecker
     }
 
     /**
-     * Verifies core/ against core/core-manifest.json.
-     * Any mismatch marks the install as "ejected" so auto-updates pause safely.
+     * Verifies core/ against core/core-manifest.json using NIST FIPS 204/205 PQC signatures
+     * (default: ML-DSA-65 via native ext-openssl on OpenSSL 3.5+/4.0+).
+     * Legacy Ed25519 is accepted only if explicitly pinned via a hex pubkey AND manifest
+     * algorithm === "ed25519" — silent PQC-to-classical downgrade is rejected.
      *
-     * @return array{mode: string, valid: bool, version: ?string, modified: list<string>, missing: list<string>, added: list<string>, message: string}
+     * @return array{mode: string, valid: bool, signed: bool, pqc: bool, algorithm: string, signatureValid: ?bool, version: ?string, modified: list<string>, missing: list<string>, added: list<string>, message: string}
      */
     public function verify(): array
     {
@@ -63,6 +87,10 @@ final class IntegrityChecker
             return [
                 'mode' => 'managed',
                 'valid' => true,
+                'signed' => false,
+                'pqc' => false,
+                'algorithm' => PqcSigner::DEFAULT_ALGORITHM,
+                'signatureValid' => null,
                 'version' => null,
                 'modified' => [],
                 'missing' => [],
@@ -77,12 +105,56 @@ final class IntegrityChecker
             return [
                 'mode' => 'ejected',
                 'valid' => false,
+                'signed' => false,
+                'pqc' => false,
+                'algorithm' => '',
+                'signatureValid' => null,
                 'version' => null,
                 'modified' => [],
                 'missing' => [],
                 'added' => [],
                 'message' => 'core-manifest.json is malformed. Auto-updates paused.',
             ];
+        }
+
+        $alg = strtolower(trim((string) ($data['algorithm'] ?? PqcSigner::DEFAULT_ALGORITHM)));
+        $isPqcAlg = PqcSigner::isPqcAlgorithm($alg);
+        $sig = is_string($data['signature'] ?? null) ? trim($data['signature']) : '';
+        $hasSig = $sig !== '';
+        $sigValid = null;
+        $pubkey = $this->trustedPublicKey !== null ? trim($this->trustedPublicKey) : '';
+
+        if ($pubkey !== '') {
+            $pubIsPem = str_contains($pubkey, 'BEGIN PUBLIC KEY');
+            if (!$hasSig) {
+                $sigValid = false;
+            } elseif ($pubIsPem) {
+                // Trusted key is PQC PEM: strictly forbid downgrade to non-PQC algorithms.
+                $sigValid = $isPqcAlg
+                    ? PqcSigner::verify(self::canonicalPayload($data), $sig, $pubkey, $alg)
+                    : false;
+            } elseif ($alg === 'ed25519') {
+                if (!function_exists('sodium_crypto_sign_verify_detached')) {
+                    $sigValid = null;
+                } else {
+                    $sigBin = @hex2bin($sig);
+                    $pubBin = @hex2bin($pubkey);
+                    if (
+                        is_string($sigBin) && strlen($sigBin) === SODIUM_CRYPTO_SIGN_BYTES &&
+                        is_string($pubBin) && strlen($pubBin) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
+                    ) {
+                        $sigValid = sodium_crypto_sign_verify_detached(
+                            $sigBin,
+                            self::canonicalPayload($data),
+                            $pubBin
+                        );
+                    } else {
+                        $sigValid = false;
+                    }
+                }
+            } else {
+                $sigValid = false;
+            }
         }
 
         $expected = $data['files'];
@@ -106,17 +178,32 @@ final class IntegrityChecker
             }
         }
 
-        $clean = $modified === [] && $missing === [] && $added === [];
+        $filesClean = $modified === [] && $missing === [] && $added === [];
+        $sigOk = $sigValid !== false;
+        $clean = $filesClean && $sigOk;
+        $algLabel = strtoupper($alg);
+
+        $message = match (true) {
+            !$sigOk => "PQC/signature verification failed for {$algLabel} (ejected mode — auto-updates paused).",
+            !$filesClean => 'Core files differ from signed manifest (ejected mode — auto-updates paused).',
+            $sigValid === true && $isPqcAlg => "Core integrity & PQC {$algLabel} signature verified (managed mode).",
+            $sigValid === true => "Core integrity & {$algLabel} signature verified (managed mode).",
+            $pubkey !== '' && $sigValid === null && $isPqcAlg => "Core hashes verified; host OpenSSL lacks {$algLabel} support (upgrade to OpenSSL 3.5+ / PHP 8.6+ for PQC verification).",
+            default => 'Core integrity verified (managed mode — unsigned manifest).',
+        };
+
         return [
             'mode' => $clean ? 'managed' : 'ejected',
             'valid' => $clean,
+            'signed' => $hasSig,
+            'pqc' => $isPqcAlg,
+            'algorithm' => $alg,
+            'signatureValid' => $sigValid,
             'version' => isset($data['version']) ? (string) $data['version'] : null,
             'modified' => $modified,
             'missing' => $missing,
             'added' => $added,
-            'message' => $clean
-                ? 'Core integrity verified (managed mode — safe for patch auto-updates).'
-                : 'Core files differ from signed manifest (ejected mode — auto-updates paused).',
+            'message' => $message,
         ];
     }
 }

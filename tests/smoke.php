@@ -334,4 +334,102 @@ assertTrue($pruned > 0 && count($remaining) <= 6, 'Revision retention prunes old
 $editHtml = \Milagu\Modules\Cms\AdminViews::editContent(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', $seoPage, $remaining, '/_preview');
 assertTrue(str_contains($editHtml, 'md-preview-tab') && str_contains($editHtml, '/admin/content/preview-md'), 'PPHLX editor renders live Markdown preview tab');
 
+// 20. Atomic release pointer resolver, Ed25519 manifest verification, strict CSP, migrations UI & theme search
+$relBase = $tmpDir . '/releases_ptr';
+mkdir($relBase . '/v1.0.1/core', 0750, true);
+file_put_contents($relBase . '/v1.0.1/core/bootstrap.php', "<?php\n");
+file_put_contents($relBase . '/active.php', "<?php\nreturn 'v1.0.1';\n");
+$resolved = \Milagu\Core\Http\DeployReceiver::resolveActiveRelease($relBase);
+assertTrue($resolved !== null && $resolved['id'] === 'v1.0.1', 'DeployReceiver::resolveActiveRelease resolves valid active release');
+file_put_contents($relBase . '/active.php', "<?php\nreturn '../evil';\n");
+assertTrue(\Milagu\Core\Http\DeployReceiver::resolveActiveRelease($relBase) === null, 'DeployReceiver::resolveActiveRelease rejects traversal ID');
+
+$migratorCheck = new \Milagu\Core\Db\Migrator($db, $tmpDir);
+assertTrue($migratorCheck->pending($root . '/modules/cms/migrations') === [], 'Migrator::pending returns empty when schema is current');
+
+if (function_exists('sodium_crypto_sign_keypair')) {
+    $sigDir = $tmpDir . '/sig_core';
+    mkdir($sigDir, 0750, true);
+    file_put_contents($sigDir . '/sample.php', "<?php\nreturn 1;\n");
+    $kp = sodium_crypto_sign_keypair();
+    $pubHex = bin2hex(sodium_crypto_sign_publickey($kp));
+    $secBin = sodium_crypto_sign_secretkey($kp);
+    $sigChecker = new \Milagu\Core\Support\IntegrityChecker($sigDir, $pubHex);
+    $manifest = [
+        'name' => 'milagu-core',
+        'version' => '1.0.0',
+        'algorithm' => 'ed25519',
+        'generatedAt' => gmdate('c'),
+        'files' => $sigChecker->computeHashes(),
+    ];
+    $manifest['signature'] = bin2hex(sodium_crypto_sign_detached(\Milagu\Core\Support\IntegrityChecker::canonicalPayload($manifest), $secBin));
+    file_put_contents($sigDir . '/core-manifest.json', (string) json_encode($manifest));
+    $okSig = $sigChecker->verify();
+    assertTrue($okSig['mode'] === 'managed' && $okSig['signatureValid'] === true, 'IntegrityChecker accepts valid Ed25519 signature');
+
+    // Tamper manifest signature
+    $manifest['signature'] = str_repeat('0', 128);
+    file_put_contents($sigDir . '/core-manifest.json', (string) json_encode($manifest));
+    $badSig = $sigChecker->verify();
+    assertTrue($badSig['mode'] === 'ejected' && $badSig['signatureValid'] === false, 'IntegrityChecker rejects tampered Ed25519 signature');
+}
+
+// 21. Post-Quantum Cryptography (NIST FIPS 204 ML-DSA-65) manifest signing & downgrade protection
+$opensslBin = \Milagu\Core\Support\PqcSigner::findOpenSslBinary();
+if ($opensslBin !== null) {
+    $pqcDir = $tmpDir . '/pqc_core';
+    mkdir($pqcDir, 0750, true);
+    file_put_contents($pqcDir . '/sample.php', "<?php\nreturn 'quantum-safe';\n");
+    $pqcPriv = $tmpDir . '/pqc_priv.pem';
+    $pqcPub = $tmpDir . '/pqc_pub.pem';
+    exec('"' . $opensslBin . '" genpkey -algorithm ML-DSA-65 -out ' . escapeshellarg($pqcPriv));
+    exec('"' . $opensslBin . '" pkey -in ' . escapeshellarg($pqcPriv) . ' -pubout -out ' . escapeshellarg($pqcPub));
+
+    $privPem = (string) file_get_contents($pqcPriv);
+    $pubPem = (string) file_get_contents($pqcPub);
+    assertTrue(\Milagu\Core\Support\PqcSigner::detectAlgorithmFromPem($pubPem) === 'ml-dsa-65', 'PqcSigner pins ML-DSA-65 SPKI OID');
+
+    $pqcChecker = new \Milagu\Core\Support\IntegrityChecker($pqcDir, $pubPem);
+    $pqcManifest = [
+        'name' => 'milagu-core',
+        'version' => '1.0.0',
+        'algorithm' => 'ml-dsa-65',
+        'generatedAt' => gmdate('c'),
+        'files' => $pqcChecker->computeHashes(),
+    ];
+    $pqcManifest['signature'] = \Milagu\Core\Support\PqcSigner::sign(
+        \Milagu\Core\Support\IntegrityChecker::canonicalPayload($pqcManifest),
+        $privPem,
+        'ml-dsa-65'
+    );
+    file_put_contents($pqcDir . '/core-manifest.json', (string) json_encode($pqcManifest));
+    $pqcOk = $pqcChecker->verify();
+    assertTrue($pqcOk['mode'] === 'managed' && $pqcOk['pqc'] === true && $pqcOk['signatureValid'] === true, 'IntegrityChecker verifies real NIST FIPS 204 ML-DSA-65 signature');
+
+    // Attempt algorithm downgrade attack (PQC -> ed25519)
+    $downgraded = $pqcManifest;
+    $downgraded['algorithm'] = 'ed25519';
+    file_put_contents($pqcDir . '/core-manifest.json', (string) json_encode($downgraded));
+    $pqcDown = $pqcChecker->verify();
+    assertTrue($pqcDown['mode'] === 'ejected' && $pqcDown['signatureValid'] === false, 'IntegrityChecker blocks PQC-to-classical downgrade attack');
+
+    // Tamper signature bytes
+    $tampered = $pqcManifest;
+    $tamperedSig = base64_decode($tampered['signature'], true);
+    $tamperedSig[0] = chr(ord($tamperedSig[0]) ^ 0xFF);
+    $tampered['signature'] = base64_encode($tamperedSig);
+    file_put_contents($pqcDir . '/core-manifest.json', (string) json_encode($tampered));
+    $pqcBad = $pqcChecker->verify();
+    assertTrue($pqcBad['mode'] === 'ejected' && $pqcBad['signatureValid'] === false, 'IntegrityChecker rejects tampered ML-DSA-65 signature');
+
+    // Reject non-PQC classical key pretending to be ML-DSA-65
+    assertTrue(\Milagu\Core\Support\PqcSigner::detectAlgorithmFromPem('-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA\n-----END PUBLIC KEY-----') === null, 'PqcSigner rejects non-PQC Ed25519 SPKI key');
+}
+
+$relHtml = \Milagu\Modules\Cms\AdminViews::releases(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', ['v1.0.1'], 'v1.0.1', ['005_example']);
+assertTrue(str_contains($relHtml, 'Run Pending Migrations') && str_contains($relHtml, '005_example'), 'PPHLX releases view shows pending migration action');
+assertTrue(str_contains($themes->render('editorial', 'home', $seoCtx), 'action="/search"'), 'Editorial theme includes header search form');
+assertTrue(str_contains($themes->render('minimal', 'home', $seoCtx), 'action="/search"'), 'Minimal theme includes header search form');
+assertTrue(!str_contains($editHtml, 'onsubmit=') && !str_contains($dashHtml, 'onclick='), 'Admin views contain zero inline JS event handlers (strict CSP)');
+
 echo "ALL SMOKE TESTS PASSED\n";

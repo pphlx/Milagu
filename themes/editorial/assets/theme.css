@@ -61,6 +61,19 @@ a:hover { opacity: 0.85; }
   transition: background 0.15s ease, color 0.15s ease;
 }
 .ed-nav a:hover { background: rgba(28, 25, 23, 0.05); color: var(--ink); opacity: 1; }
+.ed-search { margin-left: 6px; }
+.ed-search input {
+  width: 150px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font: 13px var(--sans);
+  outline: none;
+  transition: width 0.16s ease, border-color 0.15s ease;
+}
+.ed-search input:focus { width: 200px; border-color: var(--accent); }
 
 /* Main Container */
 .ed-main { max-width: 1040px; margin: 0 auto; padding: 36px 24px 64px; }

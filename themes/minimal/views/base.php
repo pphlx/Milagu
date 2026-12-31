@@ -27,6 +27,9 @@
         <?php foreach ($ctx->menu('header') as $item): ?>
           <a href="<?= $ctx->e($item['url']) ?>"><?= $ctx->e($item['label']) ?></a>
         <?php endforeach; ?>
+        <form class="mn-search" action="/search" method="get" role="search">
+          <input type="search" name="q" placeholder="Search…" aria-label="Search site">
+        </form>
       </nav>
     </div>
   </header>

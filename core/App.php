@@ -31,6 +31,7 @@ final class App
 
     public function __construct(
         public readonly string $rootDir,
+        public readonly string $codeDir,
         public readonly Env $env,
         public readonly Router $router,
         public readonly Database $db,
@@ -41,8 +42,9 @@ final class App
     ) {
     }
 
-    public static function boot(string $rootDir): self
+    public static function boot(string $rootDir, ?string $codeDir = null): self
     {
+        $codeDir = $codeDir ?? $rootDir;
         $env = Env::load($rootDir . '/site/.env');
 
         // Configure secure sessions on web requests.
@@ -58,22 +60,31 @@ final class App
         $audit = new AuditLog($rootDir . '/site/storage/audit.log');
         $limiter = new RateLimiter($rootDir . '/site/storage/ratelimit');
         $cache = new StaticCache($rootDir . '/site/storage/cache');
-        $integrity = new IntegrityChecker($rootDir . '/core');
+        $pubkey = $env->get('CORE_MANIFEST_PUBKEY');
+        if ($pubkey === '' && is_file($codeDir . '/core/release-pubkey.pem')) {
+            $pubkey = trim((string) file_get_contents($codeDir . '/core/release-pubkey.pem'));
+        } elseif ($pubkey === '' && is_file($codeDir . '/core/release-pubkey.hex')) {
+            $pubkey = trim((string) file_get_contents($codeDir . '/core/release-pubkey.hex'));
+        }
+        $integrity = new IntegrityChecker($codeDir . '/core', $pubkey !== '' ? $pubkey : null);
         $db = Database::fromEnv($env, $rootDir);
 
+        $migrationsDir = $codeDir . '/modules/cms/migrations';
         $migrator = new Migrator($db, $rootDir . '/site/storage/backups');
         if ($env->isDev() && $db->driver === 'sqlite') {
-            $migrator->migrate($rootDir . '/modules/cms/migrations');
+            $migrator->migrate($migrationsDir);
         }
 
         $auth = new Auth($db, $audit);
-        $themes = new ThemeLoader($rootDir . '/themes', self::VERSION);
+        $themes = new ThemeLoader($codeDir . '/themes', self::VERSION);
         $deploy = new DeployReceiver(
             releasesDir: $rootDir . '/releases',
             deploySecret: $env->get('DEPLOY_SECRET'),
             keepReleases: $env->getInt('KEEP_RELEASES', 5),
             audit: $audit,
             allowPhpBackport: $env->getBool('ALLOW_PHP_BACKPORT', false),
+            db: $db,
+            backupDir: $rootDir . '/site/storage/backups',
         );
 
         $router = new Router();
@@ -96,12 +107,12 @@ final class App
         });
 
         // Serve PPHLX-compiled admin console JS bundle safely (/assets/js/bundle.js).
-        $router->get('/assets/js/{file}', function (Request $r) use ($rootDir): Response {
+        $router->get('/assets/js/{file}', function (Request $r) use ($codeDir): Response {
             $file = (string) ($r->params['file'] ?? '');
             if (preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1) {
                 return Response::text('Not found', 404);
             }
-            $path = $rootDir . '/modules/cms/views/admin/assets/js/' . $file;
+            $path = $codeDir . '/modules/cms/views/admin/assets/js/' . $file;
             if (!is_file($path)) {
                 return Response::text('Not found', 404);
             }
@@ -112,12 +123,12 @@ final class App
         });
 
         // Serve PPHLX-compiled admin console static assets safely.
-        $router->get('/admin-assets/{file}', function (Request $r) use ($rootDir): Response {
+        $router->get('/admin-assets/{file}', function (Request $r) use ($codeDir): Response {
             $file = (string) ($r->params['file'] ?? '');
             if (preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1) {
                 return Response::text('Not found', 404);
             }
-            $path = $rootDir . '/modules/cms/views/admin/assets/' . $file;
+            $path = $codeDir . '/modules/cms/views/admin/assets/' . $file;
             if (!is_file($path)) {
                 return Response::text('Not found', 404);
             }
@@ -171,7 +182,7 @@ final class App
         $exporter = new BundleExporter(self::VERSION, $cmsRepo, $rootDir . '/site/uploads');
         $importer = new BundleImporter($cmsRepo, $rootDir . '/site/uploads');
         $media = new MediaManager($db, $rootDir . '/site/uploads');
-        $themeInstaller = new ThemeInstaller($rootDir . '/themes', self::VERSION);
+        $themeInstaller = new ThemeInstaller($codeDir . '/themes', self::VERSION);
         $agent = new AgentController(self::VERSION, $auth, $cmsRepo, $themes, $integrity, $deploy, $audit, $previewSecret);
 
         // Serve validated media uploads safely (no script execution).
@@ -208,10 +219,10 @@ final class App
         $router->post('/api/v1/agent/publish', fn (Request $r): Response => $agent->publish($r));
         $router->post('/api/v1/agent/rollback', fn (Request $r): Response => $agent->rollback($r));
 
-        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache');
+        $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir);
         $cms->register($router);
 
-        return new self($rootDir, $env, $router, $db, $themes, $integrity, $deploy, $audit);
+        return new self($rootDir, $codeDir, $env, $router, $db, $themes, $integrity, $deploy, $audit);
     }
 
     public function handle(Request $request): Response

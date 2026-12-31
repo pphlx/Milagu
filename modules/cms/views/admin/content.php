@@ -119,7 +119,7 @@
         <?php if (!empty($flash) && is_array($flash)): ?>
           <div class="mlg-flash <?php echo htmlspecialchars((string)($flash['type'] ?? 'info'), ENT_QUOTES, 'UTF-8'); ?>" role="status">
             <span><?php echo htmlspecialchars((string)($flash['message'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
-            <button class="mlg-flash-close" type="button" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+            <button class="mlg-flash-close" type="button" data-dismiss="flash" aria-label="Dismiss">&times;</button>
           </div>
         <?php endif; ?>
         
@@ -221,7 +221,7 @@
                       </form>
                     <?php endif; ?>
                     <?php if (($item['slug'] ?? '') !== 'home'): ?>
-                      <form method="post" action="/admin/content/delete" style="display:inline" onsubmit="return confirm('Delete this entry and all revisions?')">
+                      <form method="post" action="/admin/content/delete" style="display:inline" data-confirm="Delete this entry and all revisions?">
                         <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
                         <input type="hidden" name="slug" value="<?php echo htmlspecialchars((string)$item['slug'], ENT_QUOTES, 'UTF-8'); ?>">
                         <button class="mlg-btn mlg-btn-danger mlg-btn-sm" type="submit">Delete</button>

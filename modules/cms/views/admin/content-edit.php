@@ -119,7 +119,7 @@
         <?php if (!empty($flash) && is_array($flash)): ?>
           <div class="mlg-flash <?php echo htmlspecialchars((string)($flash['type'] ?? 'info'), ENT_QUOTES, 'UTF-8'); ?>" role="status">
             <span><?php echo htmlspecialchars((string)($flash['message'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span>
-            <button class="mlg-flash-close" type="button" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+            <button class="mlg-flash-close" type="button" data-dismiss="flash" aria-label="Dismiss">&times;</button>
           </div>
         <?php endif; ?>
         
@@ -225,7 +225,7 @@
                 <?php if ((int)$rev['id'] === (int)($item['active_revision_id'] ?? 0)): ?>
                   <span class="mlg-badge emerald">Live</span>
                 <?php else: ?>
-                  <form method="post" action="/admin/content/rollback" style="display:inline" onsubmit="return confirm('Restore this revision live?')">
+                  <form method="post" action="/admin/content/rollback" style="display:inline" data-confirm="Restore this revision live?">
                     <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="slug" value="<?php echo htmlspecialchars((string)($item['slug'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="revision_id" value="<?php echo (int)$rev['id']; ?>">

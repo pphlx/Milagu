@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 use Milagu\Core\App;
 
+if (!defined('MILAGU_CODE_ROOT')) {
+    define('MILAGU_CODE_ROOT', dirname(__DIR__));
+}
 if (!defined('MILAGU_ROOT')) {
-    define('MILAGU_ROOT', dirname(__DIR__));
+    define('MILAGU_ROOT', defined('MILAGU_DATA_ROOT') ? (string) MILAGU_DATA_ROOT : MILAGU_CODE_ROOT);
 }
 
 spl_autoload_register(function (string $class): void {
     $prefixes = [
-        'Milagu\\Core\\' => MILAGU_ROOT . '/core/',
-        'Milagu\\Modules\\Cms\\' => MILAGU_ROOT . '/modules/cms/',
+        'Milagu\\Core\\' => MILAGU_CODE_ROOT . '/core/',
+        'Milagu\\Modules\\Cms\\' => MILAGU_CODE_ROOT . '/modules/cms/',
     ];
 
     foreach ($prefixes as $prefix => $baseDir) {
@@ -27,4 +30,4 @@ spl_autoload_register(function (string $class): void {
     }
 });
 
-return static fn (): App => App::boot(MILAGU_ROOT);
+return static fn (): App => App::boot(MILAGU_ROOT, MILAGU_CODE_ROOT);

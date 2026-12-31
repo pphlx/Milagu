@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Real-database integration test for MySQL/MariaDB, PostgreSQL, or SQLite.
+ * Reads connection settings from DB_* environment variables.
+ */
+$root = dirname(__DIR__);
+require $root . '/core/bootstrap.php';
+
+function assertDb(bool $cond, string $label): void
+{
+    if (!$cond) {
+        fwrite(STDERR, "FAIL: {$label}\n");
+        exit(1);
+    }
+    echo "PASS: {$label}\n";
+}
+
+$env = \Milagu\Core\Env::fromArray([
+    'APP_ENV' => 'test',
+    'DB_DRIVER' => (string) (getenv('DB_DRIVER') ?: 'sqlite'),
+    'DB_HOST' => (string) (getenv('DB_HOST') ?: '127.0.0.1'),
+    'DB_PORT' => (string) (getenv('DB_PORT') ?: ''),
+    'DB_NAME' => (string) (getenv('DB_NAME') ?: 'milagu_test'),
+    'DB_USER' => (string) (getenv('DB_USER') ?: ''),
+    'DB_PASS' => (string) (getenv('DB_PASS') ?: ''),
+    'DB_SQLITE_PATH' => ':memory:',
+]);
+
+$db = \Milagu\Core\Db\Database::fromEnv($env, $root);
+$migrator = new \Milagu\Core\Db\Migrator($db, sys_get_temp_dir());
+$migrationsDir = $root . '/modules/cms/migrations';
+
+$first = $migrator->migrate($migrationsDir);
+assertDb(count($first) >= 4, "Initial migrations ran on {$db->driver}");
+assertDb($migrator->pending($migrationsDir) === [], "No pending migrations remain on {$db->driver}");
+assertDb($migrator->migrate($migrationsDir) === [], "Migrations are idempotent on {$db->driver}");
+
+$cache = new \Milagu\Core\Content\StaticCache(sys_get_temp_dir() . '/milagu_db_cache_' . bin2hex(random_bytes(4)));
+$repo = new \Milagu\Modules\Cms\CmsRepository($db, $cache);
+
+$draft = $repo->saveDraft('post', 'prod-check', 'Milagu Production Database Check', 'Verified fulltext search and cursor pagination.', [], 'ci', 'init');
+$repo->publish('prod-check', $draft['revisionId'], 'ci');
+$repo->updateSeo('prod-check', 'DB test excerpt', 'DB test meta description');
+
+$found = $repo->findBySlug('prod-check', false);
+assertDb($found !== null && ($found['meta_description'] ?? '') === 'DB test meta description', "CRUD + SEO persisted on {$db->driver}");
+
+$page = $repo->listSummariesCursor('post', 'published', null, 10);
+assertDb(count($page['items']) === 1, "Cursor pagination returns published post on {$db->driver}");
+
+$hits = $repo->searchEngine()->search('Production');
+assertDb(count($hits) >= 1 && ($hits[0]['slug'] ?? '') === 'prod-check', "Full-text search finds published post on {$db->driver}");
+
+$audit = new \Milagu\Core\Support\AuditLog(sys_get_temp_dir() . '/milagu_db_audit_' . bin2hex(random_bytes(4)) . '.log');
+$auth = new \Milagu\Core\Auth\Auth($db, $audit);
+$uid = $auth->createUser('ci@milagu.org', 'StrongCiPass123!', 'CI Admin', 'admin');
+assertDb($uid > 0 && $auth->attemptLogin('ci@milagu.org', 'StrongCiPass123!') !== null, "Auth Argon2id round-trip works on {$db->driver}");
+
+echo "ALL DB INTEGRATION TESTS PASSED ({$db->driver})\n";

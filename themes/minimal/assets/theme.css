@@ -68,6 +68,19 @@ a:hover { opacity: 0.88; }
   transition: background 0.14s ease, color 0.14s ease;
 }
 .mn-nav a:hover { background: rgba(255, 255, 255, 0.06); color: var(--ink-strong); opacity: 1; }
+.mn-search { margin-left: 6px; }
+.mn-search input {
+  width: 150px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink-strong);
+  font: 13px var(--sans);
+  outline: none;
+  transition: width 0.16s ease, border-color 0.15s ease;
+}
+.mn-search input:focus { width: 200px; border-color: var(--accent); }
 
 .mn-main { position: relative; z-index: 1; max-width: 1020px; margin: 0 auto; padding: 48px 24px 72px; }
 
