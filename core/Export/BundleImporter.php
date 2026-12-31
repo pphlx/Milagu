@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Milagu\Core\Export;
 
+use Milagu\Core\Media\MediaManager;
 use Milagu\Modules\Cms\CmsRepository;
 use RuntimeException;
 use ZipArchive;
@@ -11,9 +12,16 @@ use ZipArchive;
 /**
  * Verifies SHA-256 checksums and imports a portable Milagu export archive.
  * Supports dry-run validation before modifying live data.
+ * Enforces strict media extension/MIME/SVG validation, settings key allowlist, and zip-bomb caps.
  */
 final class BundleImporter
 {
+    public const MAX_ENTRIES = 20_000;
+    public const MAX_UNCOMPRESSED_BYTES = 536_870_912; // 512 MB
+
+    /** @var list<string> */
+    private const ALLOWED_SETTINGS = ['site_name', 'site_tagline', 'active_theme', 'theme_tokens'];
+
     public function __construct(
         private readonly CmsRepository $cms,
         private readonly string $uploadsDir,
@@ -35,11 +43,36 @@ final class BundleImporter
         }
 
         try {
+            if ($zip->numFiles > self::MAX_ENTRIES) {
+                return ['ok' => false, 'itemsImported' => 0, 'mediaImported' => 0, 'settingsImported' => 0, 'errors' => ['Export archive exceeds maximum entry limit.']];
+            }
             $errors = [];
+            $totalSize = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = $zip->getNameIndex($i);
                 if (!is_string($name) || !$this->isSafeEntry($name)) {
                     $errors[] = 'Unsafe path in archive: ' . (string) $name;
+                    continue;
+                }
+                $stat = $zip->statIndex($i);
+                $size = is_array($stat) ? (int) ($stat['size'] ?? 0) : 0;
+                $totalSize += max(0, $size);
+                if ($totalSize > self::MAX_UNCOMPRESSED_BYTES) {
+                    $errors[] = 'Export archive exceeds maximum uncompressed size limit (512 MB).';
+                    break;
+                }
+                if (str_starts_with($name, 'media/') && !str_ends_with($name, '/')) {
+                    $base = basename(str_replace('\\', '/', $name));
+                    $ext = strtolower(pathinfo($base, PATHINFO_EXTENSION));
+                    if (str_starts_with($base, '.') || !array_key_exists($ext, MediaManager::ALLOWED_TYPES)) {
+                        $errors[] = 'Disallowed media file in archive: ' . $name;
+                    }
+                    $lowerBase = strtolower($base);
+                    foreach (['.php', '.phtml', '.phar', '.htaccess', '.sh', '.exe'] as $banned) {
+                        if (str_contains($lowerBase, $banned)) {
+                            $errors[] = 'Forbidden executable extension in archive: ' . $name;
+                        }
+                    }
                 }
             }
             if ($errors !== []) {
@@ -96,6 +129,9 @@ final class BundleImporter
 
             $settingsImported = 0;
             foreach ($settings as $key => $val) {
+                if (!in_array((string) $key, self::ALLOWED_SETTINGS, true)) {
+                    continue;
+                }
                 $this->cms->setSetting((string) $key, (string) $val);
                 $settingsImported++;
             }
@@ -150,16 +186,33 @@ final class BundleImporter
                     @mkdir($this->uploadsDir, 0750, true);
                 }
                 foreach ($mediaEntries as $entry) {
-                    $rel = substr($entry, strlen('media/'));
-                    $dest = rtrim($this->uploadsDir, '\\/') . '/' . $rel;
-                    $destDir = dirname($dest);
-                    if (!is_dir($destDir)) {
-                        @mkdir($destDir, 0750, true);
+                    $rel = basename(str_replace('\\', '/', substr($entry, strlen('media/'))));
+                    $ext = strtolower(pathinfo($rel, PATHINFO_EXTENSION));
+                    if ($rel === '' || str_starts_with($rel, '.') || !array_key_exists($ext, MediaManager::ALLOWED_TYPES)) {
+                        continue;
                     }
                     $bytes = $zip->getFromName($entry);
-                    if (is_string($bytes)) {
+                    if (!is_string($bytes)) {
+                        continue;
+                    }
+                    if ($ext === 'svg' && MediaManager::containsDangerousSvg($bytes)) {
+                        continue;
+                    }
+                    $tmpFile = rtrim(sys_get_temp_dir(), '\\/') . '/mlg_imp_' . bin2hex(random_bytes(6)) . '.' . $ext;
+                    file_put_contents($tmpFile, $bytes, LOCK_EX);
+                    try {
+                        if (function_exists('finfo_open')) {
+                            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                            $mime = $finfo !== false ? strtolower((string) finfo_file($finfo, $tmpFile)) : '';
+                            if ($mime !== '' && !in_array($mime, MediaManager::ALLOWED_TYPES[$ext], true)) {
+                                continue;
+                            }
+                        }
+                        $dest = rtrim($this->uploadsDir, '\\/') . '/' . $rel;
                         file_put_contents($dest, $bytes, LOCK_EX);
                         $mediaImported++;
+                    } finally {
+                        @unlink($tmpFile);
                     }
                 }
             }

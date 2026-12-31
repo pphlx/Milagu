@@ -389,9 +389,9 @@ final class CmsModule
 
     private function handleSaveTokens(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $activeTheme = $this->repo->activeTheme();
         $manifest = $this->themes->loadManifest($activeTheme);
@@ -442,9 +442,9 @@ final class CmsModule
 
     private function handleRollbackContent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
         $revisionId = (int) ($request->body['revision_id'] ?? 0);
@@ -456,9 +456,9 @@ final class CmsModule
 
     private function adminAgents(?string $newToken = null): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin']);
+        if ($user instanceof Response) {
+            return $user;
         }
         return Response::html(AdminViews::agents(
             user: $user,
@@ -471,9 +471,9 @@ final class CmsModule
 
     private function handleIssueAgent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $label = trim((string) ($request->body['label'] ?? 'agent'));
         $rawScopes = $request->body['scopes'] ?? [];
@@ -487,9 +487,9 @@ final class CmsModule
 
     private function handleRevokeAgent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $id = (int) ($request->body['id'] ?? 0);
         if ($id > 0) {
@@ -500,9 +500,9 @@ final class CmsModule
 
     private function handleActivateTheme(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
         $this->themes->loadManifest($slug); // Validates Contract v1 before switching.
@@ -576,9 +576,9 @@ final class CmsModule
 
     private function handlePublishContent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
         if ($slug !== '' && $this->repo->publish($slug, null, (string) $user['email'])) {
@@ -592,9 +592,9 @@ final class CmsModule
 
     private function handleUnpublishContent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
         if ($slug !== '' && $this->repo->unpublish($slug)) {
@@ -606,9 +606,9 @@ final class CmsModule
 
     private function handleDeleteContent(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
         if ($slug === 'home') {
@@ -624,9 +624,9 @@ final class CmsModule
 
     private function handleUploadTheme(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $file = $_FILES['theme_zip'] ?? null;
         if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
@@ -655,9 +655,9 @@ final class CmsModule
 
     private function handleAddMenuItem(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $slot = trim((string) ($request->body['slot'] ?? 'header'));
         $label = trim((string) ($request->body['label'] ?? ''));
@@ -675,9 +675,9 @@ final class CmsModule
 
     private function handleDeleteMenuItem(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $id = (int) ($request->body['id'] ?? 0);
         if ($id > 0) {
@@ -726,9 +726,9 @@ final class CmsModule
 
     private function handleDeleteMedia(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $id = (int) ($request->body['id'] ?? 0);
         if ($id > 0 && $this->media->delete($id)) {
@@ -742,9 +742,9 @@ final class CmsModule
 
     private function adminReleases(): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin']);
+        if ($user instanceof Response) {
+            return $user;
         }
         $pending = [];
         if ($this->migrator !== null && $this->migrationsDir !== '') {
@@ -759,9 +759,9 @@ final class CmsModule
 
     private function handleRunMigrations(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         if ($this->migrator === null || $this->migrationsDir === '') {
             Flash::set('error', 'Migration runner is not configured.');
@@ -779,9 +779,9 @@ final class CmsModule
 
     private function handleRollbackRelease(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $releaseId = (string) ($request->body['release_id'] ?? '');
         if ($releaseId !== '') {
@@ -792,9 +792,9 @@ final class CmsModule
 
     private function handleImport(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $file = $_FILES['export_zip'] ?? null;
         if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
@@ -816,18 +816,18 @@ final class CmsModule
 
     private function adminUsers(): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin']);
+        if ($user instanceof Response) {
+            return $user;
         }
         return Response::html(AdminViews::users($user, Csrf::token(), $this->auth->listUsers()));
     }
 
     private function handleCreateUser(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $name = trim((string) ($request->body['name'] ?? ''));
         $email = trim((string) ($request->body['email'] ?? ''));
@@ -852,9 +852,9 @@ final class CmsModule
 
     private function handleDeleteUser(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $id = (int) ($request->body['id'] ?? 0);
         if ($this->auth->deleteUser($id, (int) $user['id'], (string) $user['email'])) {
@@ -879,9 +879,9 @@ final class CmsModule
 
     private function handleSaveSettings(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $siteName = trim((string) ($request->body['site_name'] ?? ''));
         $tagline = trim((string) ($request->body['site_tagline'] ?? ''));
@@ -915,9 +915,9 @@ final class CmsModule
 
     private function handleExport(Request $request): Response
     {
-        $user = $this->auth->currentUser();
-        if ($user === null || !Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
-            return Response::redirect('/admin/login');
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
         }
         $tmp = sys_get_temp_dir() . '/milagu-export-' . gmdate('Ymd-His') . '.zip';
         $this->exporter->exportToFile($tmp);
@@ -929,5 +929,28 @@ final class CmsModule
             'Content-Type' => 'application/zip',
             'Content-Disposition' => 'attachment; filename="milagu-export-' . gmdate('Ymd') . '.zip"',
         ]);
+    }
+
+    /**
+     * Enforces session authentication, optional CSRF verification, and strict RBAC role allowlist.
+     *
+     * @param list<string> $allowedRoles
+     * @return array<string, mixed>|Response
+     */
+    private function requireRole(array $allowedRoles, ?Request $request = null, bool $checkCsrf = false): array|Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::redirect('/admin/login');
+        }
+        if ($checkCsrf && ($request === null || !Csrf::verify((string) ($request->body['_csrf'] ?? '')))) {
+            return Response::text('Invalid CSRF token.', 403);
+        }
+        $role = strtolower((string) ($user['role'] ?? ''));
+        if (!in_array($role, $allowedRoles, true)) {
+            $this->audit->record((string) ($user['email'] ?? 'unknown'), 'auth.rbac_denied', $request?->path ?? '', ['role' => $role, 'required' => $allowedRoles]);
+            return Response::text('Forbidden: insufficient role permissions.', 403);
+        }
+        return $user;
     }
 }

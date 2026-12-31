@@ -190,8 +190,11 @@ final class AgentController
             return $agent;
         }
 
-        $slug = (string) ($request->body['slug'] ?? 'home');
-        $theme = (string) ($request->body['theme'] ?? $this->cms->activeTheme());
+        $slug = trim((string) ($request->body['slug'] ?? 'home'));
+        $theme = trim((string) ($request->body['theme'] ?? $this->cms->activeTheme()));
+        if (preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $theme) !== 1) {
+            return Response::json(['error' => 'Invalid theme slug.'], 422);
+        }
         $exp = time() + 900; // 15 minutes
         $sig = hash_hmac('sha256', "{$slug}|{$theme}|{$exp}", $this->previewSecret);
 

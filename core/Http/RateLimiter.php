@@ -19,18 +19,23 @@ final class RateLimiter
             @mkdir($this->storageDir, 0750, true);
         }
 
+        // Probabilistic stale-bucket pruning (~2% of requests) to prevent unbounded inode growth.
+        if (random_int(1, 50) === 1) {
+            $this->pruneStale(max($windowSeconds * 2, 3600));
+        }
+
         $file = rtrim($this->storageDir, '\\/') . '/rl_' . hash('sha256', $bucket) . '.json';
         $now = time();
         $cutoff = $now - $windowSeconds;
 
         $fp = @fopen($file, 'c+');
         if ($fp === false) {
-            return true;
+            return false; // Fail closed on storage errors.
         }
 
         try {
             if (!flock($fp, LOCK_EX)) {
-                return true;
+                return false;
             }
             $raw = stream_get_contents($fp);
             $hits = is_string($raw) && $raw !== '' ? json_decode($raw, true) : [];
@@ -52,6 +57,17 @@ final class RateLimiter
         } finally {
             flock($fp, LOCK_UN);
             fclose($fp);
+        }
+    }
+
+    private function pruneStale(int $maxAgeSeconds): void
+    {
+        $cutoff = time() - $maxAgeSeconds;
+        foreach (glob(rtrim($this->storageDir, '\\/') . '/rl_*.json') ?: [] as $file) {
+            $mtime = @filemtime($file);
+            if (is_int($mtime) && $mtime < $cutoff) {
+                @unlink($file);
+            }
         }
     }
 }

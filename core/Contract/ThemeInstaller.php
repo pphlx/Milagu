@@ -12,6 +12,9 @@ use ZipArchive;
  */
 final class ThemeInstaller
 {
+    public const MAX_ENTRIES = 2_000;
+    public const MAX_UNCOMPRESSED_BYTES = 52_428_800; // 50 MB
+
     public function __construct(
         private readonly string $themesDir,
         private readonly string $milaguVersion,
@@ -34,6 +37,10 @@ final class ThemeInstaller
 
         $stageDir = rtrim(sys_get_temp_dir(), '\\/') . '/milagu_theme_' . bin2hex(random_bytes(6));
         try {
+            if ($zip->numFiles > self::MAX_ENTRIES) {
+                return ['ok' => false, 'errors' => ['Theme archive exceeds maximum entry limit.']];
+            }
+            $totalSize = 0;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = $zip->getNameIndex($i);
                 if (!is_string($name)) {
@@ -47,6 +54,11 @@ final class ThemeInstaller
                     preg_match('/^[a-zA-Z]:/', $norm) === 1
                 ) {
                     return ['ok' => false, 'errors' => ['Archive failed path-traversal check: ' . $name]];
+                }
+                $stat = $zip->statIndex($i);
+                $totalSize += max(0, is_array($stat) ? (int) ($stat['size'] ?? 0) : 0);
+                if ($totalSize > self::MAX_UNCOMPRESSED_BYTES) {
+                    return ['ok' => false, 'errors' => ['Theme archive exceeds maximum uncompressed size limit (50 MB).']];
                 }
             }
 

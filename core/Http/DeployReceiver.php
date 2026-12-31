@@ -18,6 +18,8 @@ use ZipArchive;
 final class DeployReceiver
 {
     public const MAX_CLOCK_SKEW_SECONDS = 300;
+    public const MAX_ARCHIVE_ENTRIES = 10_000;
+    public const MAX_UNCOMPRESSED_BYTES = 268_435_456; // 256 MB
 
     public function __construct(
         private readonly string $releasesDir,
@@ -257,6 +259,10 @@ final class DeployReceiver
             return false;
         }
 
+        if ($zip->numFiles > self::MAX_ARCHIVE_ENTRIES) {
+            return false;
+        }
+        $totalSize = 0;
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = $zip->getNameIndex($i);
             if (!is_string($name)) {
@@ -269,6 +275,11 @@ final class DeployReceiver
                 str_contains($normalized, "\0") ||
                 preg_match('/^[a-zA-Z]:/', $normalized) === 1
             ) {
+                return false;
+            }
+            $stat = $zip->statIndex($i);
+            $totalSize += max(0, is_array($stat) ? (int) ($stat['size'] ?? 0) : 0);
+            if ($totalSize > self::MAX_UNCOMPRESSED_BYTES) {
                 return false;
             }
         }

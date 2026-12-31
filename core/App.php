@@ -178,7 +178,11 @@ final class App
 
         // CMS module + Agent Control Plane
         $cmsRepo = new CmsRepository($db, $cache);
-        $previewSecret = $env->get('PREVIEW_SECRET', $env->get('APP_KEY', 'dev-preview-secret'));
+        $previewSecret = $env->get('PREVIEW_SECRET', $env->get('APP_KEY'));
+        if ($previewSecret === '') {
+            // Never fall back to a hardcoded constant; generate an ephemeral CSPRNG key.
+            $previewSecret = bin2hex(random_bytes(32));
+        }
         $exporter = new BundleExporter(self::VERSION, $cmsRepo, $rootDir . '/site/uploads');
         $importer = new BundleImporter($cmsRepo, $rootDir . '/site/uploads');
         $media = new MediaManager($db, $rootDir . '/site/uploads');
@@ -202,11 +206,16 @@ final class App
                 'pdf' => 'application/pdf',
                 default => 'application/octet-stream',
             };
-            return new Response((string) file_get_contents($path), 200, [
+            $headers = [
                 'Content-Type' => $mime,
                 'X-Content-Type-Options' => 'nosniff',
                 'Cache-Control' => 'public, max-age=86400',
-            ]);
+            ];
+            if ($ext === 'svg') {
+                // Force sandboxed SVG rendering even if a browser opens /media/*.svg directly.
+                $headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+            }
+            return new Response((string) file_get_contents($path), 200, $headers);
         });
 
         $router->get('/.well-known/milagu-mcp.json', fn (Request $r): Response => $agent->mcpDescriptor($r));

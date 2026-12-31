@@ -12,6 +12,10 @@ declare(strict_types=1);
 $root = dirname(__DIR__);
 require $root . '/core/bootstrap.php';
 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start(['use_cookies' => 0]);
+}
+
 use Milagu\Core\Auth\Auth;
 use Milagu\Core\Content\BlockValidator;
 use Milagu\Core\Content\Markdown;
@@ -446,5 +450,77 @@ assertTrue(str_contains($relHtml, 'Run Pending Migrations') && str_contains($rel
 assertTrue(str_contains($themes->render('editorial', 'home', $seoCtx), 'action="/search"'), 'Editorial theme includes header search form');
 assertTrue(str_contains($themes->render('minimal', 'home', $seoCtx), 'action="/search"'), 'Minimal theme includes header search form');
 assertTrue(!str_contains($editHtml, 'onsubmit=') && !str_contains($dashHtml, 'onclick='), 'Admin views contain zero inline JS event handlers (strict CSP)');
+
+// 22. Security regression tests (RBAC, BundleImporter media/settings, SVG XSS, Installer CSP & .env injection, Agent slug)
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg><image href="x" onerror="alert(1)"/></svg>'), 'Blocks SVG onerror XSS');
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg><foreignObject><body xmlns="http://www.w3.org/1999/xhtml"><script/></body></foreignObject></svg>'), 'Blocks SVG foreignObject');
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'), 'Blocks SVG XXE ENTITY');
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg><a xlink:href="data:text/html,<script>alert(1)</script>"></a></svg>'), 'Blocks SVG data URI');
+assertTrue(\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg><animate attributeName="href" values="javascript:alert(1)"/></svg>'), 'Blocks SVG animate');
+assertTrue(!\Milagu\Core\Media\MediaManager::containsDangerousSvg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0f172a"/><circle cx="12" cy="12" r="2.6" fill="#fff"/></svg>'), 'Allows clean brand SVG');
+
+// Malicious export bundle attempting media/shell.php + media/.htaccess
+$evilZip = $tmpDir . '/evil_bundle.zip';
+$ez = new ZipArchive();
+$ez->open($evilZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$cmsJson = (string) json_encode(['settings' => ['site_name' => 'Ok', 'evil_key' => 'pwned'], 'items' => []]);
+$shellPhp = '<?php echo "pwn";';
+$ez->addFromString('data/cms.json', $cmsJson);
+$ez->addFromString('media/shell.php', $shellPhp);
+$ez->addFromString('manifest.json', (string) json_encode([
+    'checksums' => [
+        'data/cms.json' => hash('sha256', $cmsJson),
+        'media/shell.php' => hash('sha256', $shellPhp),
+    ],
+]));
+$ez->close();
+$evilRes = $importer->importFromFile($evilZip, 'smoke', false);
+assertTrue(!$evilRes['ok'] && !is_file($tmpDir . '/uploads_import/shell.php'), 'BundleImporter blocks media/shell.php even with valid checksum');
+
+$evilHtaccessZip = $tmpDir . '/evil_htaccess.zip';
+$eh = new ZipArchive();
+$eh->open($evilHtaccessZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$htContent = 'Allow from all';
+$eh->addFromString('data/cms.json', $cmsJson);
+$eh->addFromString('media/.htaccess', $htContent);
+$eh->addFromString('manifest.json', (string) json_encode([
+    'checksums' => [
+        'data/cms.json' => hash('sha256', $cmsJson),
+        'media/.htaccess' => hash('sha256', $htContent),
+    ],
+]));
+$eh->close();
+assertTrue(!$importer->importFromFile($evilHtaccessZip, 'smoke', false)['ok'], 'BundleImporter blocks media/.htaccess overwrite');
+
+// Installer CSP & .env injection hardening
+$instHtml = $installer->handle(new \Milagu\Core\Http\Request('GET', '/install', [], [], '', [], '127.0.0.1'))->body;
+assertTrue(str_contains($instHtml, 'src="/install.js"') && !str_contains($instHtml, '<script>'), 'Installer uses external install.js (strict CSP)');
+$quoteRef = new ReflectionMethod(\Milagu\Core\Install\Installer::class, 'quoteEnv');
+$quotedInj = $quoteRef->invoke(null, "pass\nDEPLOY_SECRET=evil\r\n");
+assertTrue(!str_contains((string) $quotedInj, "\n") && !str_contains((string) $quotedInj, "\r"), 'Installer quoteEnv strips CR/LF to prevent .env injection');
+
+// Agent preview rejects invalid theme slug
+$previewKey = $auth->issueAgentKey('preview-bot', ['theme:preview']);
+$badPreviewRes = $agent->previewUrl(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/preview', [], ['slug' => 'home', 'theme' => '../evil'], '', ['authorization' => 'Bearer ' . $previewKey['token']], '127.0.0.1'));
+assertTrue($badPreviewRes->status === 422, 'AgentController::previewUrl rejects invalid theme slug');
+
+// RBAC: author cannot call admin-only or editor-only endpoints (403 Forbidden), while admin succeeds (200)
+$authorId = $auth->createUser('author@example.com', 'AuthorPass123!', 'Author', 'author');
+$prevSession = $_SESSION ?? [];
+$_SESSION['_milagu_user_id'] = $authorId;
+$_SESSION['_milagu_csrf'] = str_repeat('a', 64);
+$rbacLimiter = new \Milagu\Core\Http\RateLimiter($tmpDir . '/rl_rbac');
+$rbacCms = new \Milagu\Modules\Cms\CmsModule($repo, $auth, $themes, $ti, $checker, $deploy, $exporter, $importer, $media, $audit, $rbacLimiter, 'test-secret', $tmpDir . '/cache_rbac');
+$rbacRouter = new \Milagu\Core\Http\Router();
+$rbacCms->register($rbacRouter);
+$rbacAdminUsers = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/admin/users', [], [], '', [], '127.0.0.1'));
+$rbacUploadTheme = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('POST', '/admin/themes/upload', [], ['_csrf' => str_repeat('a', 64)], '', [], '127.0.0.1'));
+$rbacIssueAgent = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('POST', '/admin/agents/issue', [], ['_csrf' => str_repeat('a', 64)], '', [], '127.0.0.1'));
+$rbacPublish = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('POST', '/admin/content/publish', [], ['_csrf' => str_repeat('a', 64), 'slug' => 'home'], '', [], '127.0.0.1'));
+assertTrue($rbacAdminUsers?->status === 403 && $rbacUploadTheme?->status === 403 && $rbacIssueAgent?->status === 403 && $rbacPublish?->status === 403, 'RBAC denies author role on admin & editor routes with 403');
+$_SESSION['_milagu_user_id'] = $uid1;
+$rbacOkAdmin = $rbacRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/admin/users', [], [], '', [], '127.0.0.1'));
+assertTrue($rbacOkAdmin?->status === 200, 'RBAC allows admin role on /admin/users with 200');
+$_SESSION = $prevSession;
 
 echo "ALL SMOKE TESTS PASSED\n";

@@ -221,10 +221,12 @@ final class Installer
 
     private static function quoteEnv(string $val): string
     {
+        // Strip CR/LF/NUL to block .env newline injection attacks.
+        $val = str_replace(["\r", "\n", "\0"], '', $val);
         if ($val === '' || preg_match('/^[a-zA-Z0-9._:\/@-]+$/', $val) === 1) {
             return $val;
         }
-        return '"' . str_replace('"', '\\"', $val) . '"';
+        return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $val) . '"';
     }
 
     /** @param array<string, mixed> $old */
@@ -345,31 +347,7 @@ final class Installer
     <button type="submit">Install Milagu</button>
   </form>
 </div>
-<script>
-(function(){
-  var envSel = document.querySelector('select[name="app_env"]');
-  var drv = document.getElementById('db_driver');
-  var remote = document.getElementById('remote-db-fields');
-  var pgTls = document.getElementById('pg-tls-wrap');
-  var note = document.getElementById('sqlite-note');
-  var port = document.getElementById('db_port');
-  function sync(){
-    var v = drv.value;
-    remote.style.display = (v === 'sqlite') ? 'none' : 'block';
-    note.style.display = (v === 'sqlite') ? 'block' : 'none';
-    pgTls.style.display = (v === 'pgsql') ? 'block' : 'none';
-    if (v === 'pgsql' && port.value === '3306') port.value = '5432';
-    if (v === 'mysql' && port.value === '5432') port.value = '3306';
-  }
-  envSel.addEventListener('change', function(){
-    if (envSel.value === 'dev') drv.value = 'sqlite';
-    else if (envSel.value === 'production' && drv.value === 'sqlite') drv.value = 'mysql';
-    sync();
-  });
-  drv.addEventListener('change', sync);
-  sync();
-})();
-</script>
+<script src="/install.js" defer></script>
 </body>
 </html>
 HTML;

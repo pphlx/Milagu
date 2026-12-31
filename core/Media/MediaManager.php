@@ -74,15 +74,41 @@ final class MediaManager
             return ['ok' => false, 'ext' => $ext, 'mime' => $mime, 'error' => "Detected MIME '{$mime}' does not match '.{$ext}'."];
         }
 
-        // Basic active-script check on SVG uploads
+        // Active-script / XXE / embedded-HTML check on SVG uploads
         if ($ext === 'svg' && is_file($tmpFilePath)) {
-            $content = strtolower((string) file_get_contents($tmpFilePath));
-            if (str_contains($content, '<script') || str_contains($content, 'onload=') || str_contains($content, 'javascript:')) {
-                return ['ok' => false, 'ext' => $ext, 'mime' => $mime, 'error' => 'SVG contains disallowed active script content.'];
+            $content = (string) file_get_contents($tmpFilePath);
+            if (self::containsDangerousSvg($content)) {
+                return ['ok' => false, 'ext' => $ext, 'mime' => $mime, 'error' => 'SVG contains disallowed active script or unsafe markup.'];
             }
         }
 
         return ['ok' => true, 'ext' => $ext, 'mime' => $mime !== '' ? $mime : self::ALLOWED_TYPES[$ext][0], 'error' => null];
+    }
+
+    /**
+     * Strict static sanitizer check for SVG uploads (blocks XSS, event handlers,
+     * foreignObject HTML embedding, XXE/ENTITY declarations, and dangerous URIs).
+     */
+    public static function containsDangerousSvg(string $content): bool
+    {
+        if (str_contains($content, "\0")) {
+            return true;
+        }
+        $normalized = html_entity_decode($content, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $patterns = [
+            '/<\s*(script|foreignobject|iframe|object|embed|applet|meta|link|base|animate|set)\b/i',
+            '/<!\s*(entity|doctype)\b/i',
+            '/\bon[a-z]+\s*=/i',
+            '/\b(javascript|vbscript)\s*:/i',
+            '/\bdata\s*:\s*(text\/html|application\/xhtml|image\/svg)/i',
+            '/\b(xlink:)?href\s*=\s*["\']?\s*(javascript|vbscript|data):/i',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $normalized) === 1 || preg_match($pattern, $content) === 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
