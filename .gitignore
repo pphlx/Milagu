@@ -1,0 +1,18 @@
+# Runtime secrets & user data (never committed in Core)
+site/.env
+site/storage/
+site/uploads/
+releases/
+
+# Dependencies & build artifacts
+vendor/
+node_modules/
+dist/
+*.zip
+*.tar.gz
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

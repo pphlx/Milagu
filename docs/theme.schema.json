@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/theme.schema.json",
+  "title": "Milagu Theme Manifest (Contract v1)",
+  "description": "Strict presentation contract for Milagu-compatible themes. Themes never access DB, .env, or internal Core APIs.",
+  "type": "object",
+  "required": [
+    "slug",
+    "name",
+    "version",
+    "category",
+    "contractVersion",
+    "requiresMilagu",
+    "layouts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,48}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "category": {
+      "type": "string",
+      "enum": ["cms", "docs", "billing", "commerce", "media", "app"]
+    },
+    "contractVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "requiresMilagu": {
+      "type": "string",
+      "description": "SemVer range supported by this theme, e.g. '>=1.0.0 <2.0.0'."
+    },
+    "layouts": {
+      "type": "object",
+      "description": "Relative paths (inside views/) to precompiled PHP layout templates.",
+      "required": ["base", "page", "error"],
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9/_-]+\\.php$"
+      },
+      "properties": {
+        "base": { "type": "string" },
+        "home": { "type": "string" },
+        "page": { "type": "string" },
+        "post": { "type": "string" },
+        "archive": { "type": "string" },
+        "error": { "type": "string" }
+      }
+    },
+    "menus": {
+      "type": "array",
+      "description": "Named navigation slots populated by Core.",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]{2,32}$"
+      },
+      "uniqueItems": true
+    },
+    "tokens": {
+      "type": "object",
+      "description": "Editable brand/design tokens exposed in Admin UI and Agent API.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "default"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["color", "font", "size", "string", "boolean", "select"]
+          },
+          "label": { "type": "string" },
+          "default": {},
+          "options": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "blocks": {
+      "type": "object",
+      "description": "Semantic section blocks mapped to JSON Schemas for validation & AI agents.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["view", "schema"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string" },
+          "view": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9/_-]+\\.php$"
+          },
+          "schema": {
+            "type": "object",
+            "description": "Standard JSON Schema validating the block's data payload."
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "css": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "js": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

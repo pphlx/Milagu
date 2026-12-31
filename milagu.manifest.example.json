@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/milagu.manifest.schema.json",
+  "milaguVersion": "1.0.0",
+  "contractVersion": 1,
+  "mode": "managed",
+  "updateChannel": "patch-auto",
+  "activeTheme": "editorial",
+  "modules": [
+    "cms"
+  ],
+  "deploy": {
+    "endpoint": "/_milagu/deploy",
+    "signatureHeader": "X-Milagu-Signature-256",
+    "keepReleases": 5
+  },
+  "php": {
+    "minBranch": "8.3",
+    "minPatchedVersions": {
+      "8.3": "8.3.38",
+      "8.4": "8.4.29",
+      "8.5": "8.5.14",
+      "8.6": "8.6.1"
+    }
+  },
+  "database": {
+    "driver": "mysql",
+    "host": "127.0.0.1",
+    "port": 3306,
+    "name": "milagu_prod",
+    "charset": "utf8mb4",
+    "tls": false,
+    "devDriver": "sqlite",
+    "devPath": "site/storage/dev.sqlite"
+  }
+}
