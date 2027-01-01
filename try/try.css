@@ -83,6 +83,11 @@ body {
 .tr-nav button:hover {
   background: #f1f5f9;
 }
+.tr-nav button.active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
 .tr-nav button.tr-reset {
   border-color: #fed7aa;
   background: #fff7ed;

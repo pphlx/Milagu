@@ -31,10 +31,10 @@ jobs:
           php-version: '8.4'
           extensions: pdo, pdo_sqlite, mbstring, openssl, zip, fileinfo, sodium
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.guard.outputs.configured == 'true'
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Build pre-seeded Milagu demo archive
         if: steps.guard.outputs.configured == 'true'

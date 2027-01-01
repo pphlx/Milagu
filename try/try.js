@@ -1,4 +1,4 @@
-// Ephemeral in-browser Milagu sandbox launcher (php-wasm + SQLite + Service Worker bridge).
+// Ephemeral in-browser Milagu sandbox launcher (php-wasm + SQLite + Service Worker bridge v2).
 const titleEl = document.getElementById('tr-title');
 const statusEl = document.getElementById('tr-status');
 const spinnerEl = document.getElementById('tr-spinner');
@@ -14,16 +14,22 @@ async function ensureServiceWorker() {
   if (!('serviceWorker' in navigator)) {
     throw new Error('This browser does not support Service Workers required by the sandbox.');
   }
-  const reg = await navigator.serviceWorker.register('./sw.js', { scope: '/' });
+  const reg = await navigator.serviceWorker.register('./sw.js?v=2', { scope: '/' });
+  await reg.update().catch(() => {});
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {
     await new Promise((resolve) => {
       const done = () => resolve();
       navigator.serviceWorker.addEventListener('controllerchange', done, { once: true });
-      if (reg.active) {
-        setTimeout(done, 400);
-      }
+      setTimeout(done, 800);
     });
+  }
+}
+
+function setActiveButton(target) {
+  if (!navEl) return;
+  for (const btn of navEl.querySelectorAll('button[data-go]')) {
+    btn.classList.toggle('active', btn.getAttribute('data-go') === target);
   }
 }
 
@@ -57,10 +63,14 @@ async function bootSandbox() {
       const port = event.ports[0];
       try {
         const res = await sandbox.handleRequest(data.request);
-        port.postMessage(res, res.body ? [res.body] : []);
+        port.postMessage(res, res.body && res.body.byteLength > 0 ? [res.body] : []);
       } catch (err) {
         port.postMessage({ error: err instanceof Error ? err.message : 'PHP execution error.' });
       }
+    });
+
+    frameEl.addEventListener('load', () => {
+      frameEl.style.opacity = '1';
     });
 
     if (navEl) {
@@ -68,9 +78,12 @@ async function bootSandbox() {
       for (const btn of navEl.querySelectorAll('button[data-go]')) {
         btn.addEventListener('click', () => {
           const target = btn.getAttribute('data-go') || '/';
+          setActiveButton(target);
+          frameEl.style.opacity = '0.55';
           frameEl.src = `/__sandbox__${target}`;
         });
       }
+      setActiveButton('/');
     }
     if (resetBtn) {
       resetBtn.addEventListener('click', () => window.location.reload());
@@ -82,6 +95,7 @@ async function bootSandbox() {
       mainEl.classList.add('tr-main-live');
     }
 
+    frameEl.style.transition = 'opacity 0.14s ease';
     frameEl.src = '/__sandbox__/';
     frameEl.hidden = false;
     cardEl.hidden = true;

@@ -59,7 +59,7 @@ final class LmsModule implements ModuleInterface
     public function boot(ModuleContext $context): void
     {
         $r = $context->router;
-        $r->get('/courses', fn (Request $req): Response => $this->renderCatalog());
+        $r->get('/courses', fn (Request $req): Response => $this->renderCatalog($req));
         $r->get('/courses/certificate/{code}', fn (Request $req): Response => $this->renderCertificate((string) ($req->params['code'] ?? '')));
         $r->get('/courses/{slug}', fn (Request $req): Response => $this->renderCourse((string) ($req->params['slug'] ?? '')));
         $r->post('/courses/{slug}/enroll', fn (Request $req): Response => $this->handleEnroll($req));
@@ -131,9 +131,10 @@ final class LmsModule implements ModuleInterface
         ));
     }
 
-    private function renderCatalog(): Response
+    private function renderCatalog(Request $request): Response
     {
-        return $this->renderThemed('Courses', LmsViews::catalog($this->repo->listCourses('published')), 'page');
+        $filter = (string) ($request->query['filter'] ?? 'all');
+        return $this->renderThemed('Milagu Academy', LmsViews::catalog($this->repo->listCourses('published'), $filter), 'page');
     }
 
     private function renderCourse(string $slug): Response

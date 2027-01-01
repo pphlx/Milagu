@@ -107,66 +107,131 @@ $cms->saveDraft(
 $cms->publish('three-column-seo-blog', null, 'demo@milagu.local');
 
 $commerce = new \Milagu\Modules\Commerce\CommerceRepository($db);
-$commerce->saveProduct([
-    'slug' => 'milagu-starter-kit',
-    'title' => 'Milagu Starter Kit',
-    'summary' => 'Complete digital template pack for agencies launching client sites.',
-    'description_md' => "Includes starter themes, deployment checklists, and sample agent prompts.",
-    'price_cents' => 2900,
-    'currency' => 'USD',
-    'stock_qty' => 25,
-    'track_stock' => true,
-    'product_type' => 'digital',
-    'status' => 'active',
-]);
+foreach ([
+    ['milagu-starter-kit', 'Milagu Starter Kit', 'Complete digital template pack for agencies launching client sites.', 2900, 25, 'digital'],
+    ['academy-pro-bundle', 'Academy Pro Theme Bundle', 'Modern LMS & course storefront theme presets built on Contract v1.1.', 4900, 50, 'digital'],
+    ['stream-studio-pack', 'Stream Studio UI Pack', 'Theater player layouts, chapter cards, and sponsor slot components.', 3900, 40, 'digital'],
+] as [$pSlug, $pTitle, $pSum, $pCents, $pQty, $pType]) {
+    $commerce->saveProduct([
+        'slug' => $pSlug,
+        'title' => $pTitle,
+        'summary' => $pSum,
+        'description_md' => $pSum,
+        'price_cents' => $pCents,
+        'currency' => 'USD',
+        'stock_qty' => $pQty,
+        'track_stock' => true,
+        'product_type' => $pType,
+        'status' => 'active',
+    ]);
+}
 
 $lms = new \Milagu\Modules\Lms\LmsRepository($db);
-$courseId = $lms->saveCourse([
-    'slug' => 'milagu-101',
-    'title' => 'Milagu Platform Essentials',
-    'summary' => 'Learn Module Contract v1, Theme v1.1, and Agent APIs in 10 minutes.',
-    'description_md' => 'A free interactive mini-course running inside the sandbox.',
-    'access_mode' => 'free',
-    'price_cents' => 0,
-    'status' => 'published',
-]);
-$lms->saveLesson($courseId, [
-    'slug' => 'architecture-overview',
-    'title' => 'Architecture Overview',
-    'body_md' => "## Managed Core + Custom Modules\n\nCustom features live inside `modules/<slug>/` so Core security patches apply cleanly forever.",
-    'sort_order' => 1,
-    'is_preview' => 1,
-]);
-$lms->saveLesson($courseId, [
-    'slug' => 'event-bus-isolation',
-    'title' => 'EventBus & Zero Cross-Module SQL',
-    'body_md' => "## Decoupled Modules\n\nModules communicate through `milagu_events` (`commerce.order.paid`, `billing.invoice.paid`) instead of joining each other's tables.",
-    'sort_order' => 2,
-    'is_preview' => 1,
-]);
+$demoCourses = [
+    [
+        'slug' => 'milagu-101',
+        'title' => 'Milagu Platform Essentials',
+        'summary' => 'Master Module Contract v1, Theme v1.1, and Agent APIs from zero to live deploy.',
+        'access_mode' => 'free',
+        'price_cents' => 0,
+        'lessons' => [
+            ['architecture-overview', 'Architecture Overview', "## Managed Core + Custom Modules\n\nCustom features live inside `modules/<slug>/` so signed Core security patches apply cleanly forever."],
+            ['event-bus-isolation', 'EventBus & Zero Cross-Module SQL', "## Decoupled Modules\n\nModules communicate through `milagu_events` (`commerce.order.paid`, `billing.invoice.paid`) instead of joining each other's tables."],
+            ['theme-contract-v11', 'Swappable Theme Contract v1.1', "## Zero SQL in Views\n\nThemes render strictly typed `ViewContext` payloads and survive upgrades with `site/overrides/themes/`."],
+            ['zero-cpanel-deploy', 'Zero-cPanel Atomic Deploys', "## Signed HTTPS Deploys\n\nPush to GitHub and let `/_milagu/deploy` run migrations before atomically swapping live code."],
+        ],
+    ],
+    [
+        'slug' => 'modular-saas-php',
+        'title' => 'Building Modular SaaS in PHP 8.4',
+        'summary' => 'Architect multi-category apps combining Shop, Courses, Billing, and Video Streaming with isolated databases.',
+        'access_mode' => 'paid',
+        'price_cents' => 4900,
+        'lessons' => [
+            ['scaffolding-modules', 'Scaffolding With make-module.php', "## Start in One Command\n\nRun `php tools/make-module.php booking app` to generate migrations, repository, AdminShell, and Agent API."],
+            ['db-splitting', '3-Layer Database Isolation', "## Shared Today, Split Tomorrow\n\nStart on one SQLite/MySQL DB and split heavy modules onto `DB_BILLING_DSN` or `DB_STREAMING_DSN` with zero code changes."],
+            ['member-auth', 'Unified End-User Auth', "## Separate Staff & Member Sessions\n\n`MemberAuth` isolates `/account/*` customers and students completely from `/admin/*` staff RBAC."],
+            ['cron-and-retries', 'Scheduler & Outbox Retries', "## One Crontab Line\n\n`tools/cron.php` runs file-locked recurring jobs and retries failed EventBus deliveries automatically."],
+        ],
+    ],
+    [
+        'slug' => 'security-hardening',
+        'title' => 'Security, CSP & Post-Quantum Integrity',
+        'summary' => 'Ship hardened PHP apps with strict CSP, Argon2id, CSRF protection, and NIST ML-DSA-65 manifest signing.',
+        'access_mode' => 'free',
+        'price_cents' => 0,
+        'lessons' => [
+            ['strict-csp', 'Strict Zero-Inline-JS CSP', "## Defense in Depth\n\nAll core, admin, and theme scripts ship as external files under `script-src 'self'`."],
+            ['secrets-isolation', 'Isolating site/.env & Uploads', "## Keep Secrets Out of public_html/\n\nSensitive configs and backups stay outside the web root with explicit deny rules."],
+            ['pqc-manifests', 'Post-Quantum Release Signing', "## NIST FIPS 204 ML-DSA-65\n\nVerify release integrity against downgrade attacks without trusting mutable hosts."],
+        ],
+    ],
+];
+foreach ($demoCourses as $dc) {
+    $cid = $lms->saveCourse([
+        'slug' => $dc['slug'],
+        'title' => $dc['title'],
+        'summary' => $dc['summary'],
+        'description_md' => $dc['summary'],
+        'access_mode' => $dc['access_mode'],
+        'price_cents' => $dc['price_cents'],
+        'status' => 'published',
+    ]);
+    foreach ($dc['lessons'] as $i => [$lSlug, $lTitle, $lBody]) {
+        $lms->saveLesson($cid, [
+            'slug' => $lSlug,
+            'title' => $lTitle,
+            'body_md' => $lBody,
+            'sort_order' => $i + 1,
+            'is_preview' => 1,
+        ]);
+    }
+}
 
 $billing = new \Milagu\Modules\Billing\BillingRepository($db);
-$billing->savePlan([
-    'slug' => 'pro-monthly',
-    'name' => 'Pro Monthly Plan',
-    'description' => 'Sample recurring billing plan with invoice generation and ticket portal.',
-    'price_cents' => 1900,
-    'currency' => 'USD',
-    'billing_cycle' => 'monthly',
-    'course_slug' => 'milagu-101',
-]);
+foreach ([
+    ['starter-free', 'Starter', 'Explore CMS, blog, and free learning tracks with zero lock-in.', 0, 'monthly', 'milagu-101'],
+    ['pro-monthly', 'Pro Monthly', 'Full access to member streams, courses, invoices, and priority tickets.', 1900, 'monthly', 'modular-saas-php'],
+    ['agency-yearly', 'Agency Yearly', 'Multi-site toolkit, custom themes, and dedicated support SLA.', 19000, 'yearly', 'modular-saas-php'],
+] as [$bSlug, $bName, $bDesc, $bCents, $bCycle, $bCourse]) {
+    $billing->savePlan([
+        'slug' => $bSlug,
+        'name' => $bName,
+        'description' => $bDesc,
+        'price_cents' => $bCents,
+        'currency' => 'USD',
+        'billing_cycle' => $bCycle,
+        'course_slug' => $bCourse,
+    ]);
+}
 
 $streaming = new \Milagu\Modules\Streaming\StreamingRepository($db);
-$streaming->saveVideo([
-    'slug' => 'platform-walkthrough',
-    'title' => 'Platform Walkthrough (Sample Stream)',
-    'summary' => 'Demonstrates public catalog, paywalls, and signed external HLS playback URLs.',
-    'media_kind' => 'video',
-    'access_mode' => 'free',
-    'duration_sec' => 180,
-    'stream_url' => 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-    'status' => 'published',
-]);
+$sampleStreams = [
+    ['platform-walkthrough', 'Milagu v1.0 Full Architecture Walkthrough', 'Tour the Managed Core, 5 isolated Contract v1 modules, and zero-cPanel atomic deploy pipeline.', 'video', 'free', 862],
+    ['building-youtube-scale-ui', 'Designing Modern Video Portals on Pure PHP', 'How to build theater players, Up Next rails, and signed HLS delivery without Node.js runtime bloat.', 'video', 'free', 1245],
+    ['zero-sql-theme-contract', 'Theme Contract v1.1 Deep Dive', 'Swap entire frontends cleanly while keeping content, menus, and module routes 100% intact.', 'video', 'free', 694],
+    ['eventbus-microservices', 'Decoupled Modules With EventBus Outbox', 'Replacing fragile cross-module SQL joins with idempotent domain events and automatic retries.', 'video', 'subscriber', 1580],
+    ['agent-api-mcp-demo', 'Driving a Full Site With AI Agents & MCP', 'Scoped bearer keys, draft/publish workflows, and dynamic MCP tool discovery in action.', 'video', 'free', 940],
+    ['database-isolation-workshop', 'Live Workshop: Splitting MySQL & PostgreSQL Per Module', 'Move billing and streaming to dedicated DB_BILLING_DSN / DB_STREAMING_DSN servers with zero rewrites.', 'video', 'subscriber', 2410],
+    ['post-quantum-security-cast', 'Audio Briefing: Post-Quantum ML-DSA-65 Manifests', 'Why Milagu pins NIST FIPS 204 signatures to protect Managed auto-updates from supply-chain risk.', 'audio', 'free', 1120],
+    ['scaling-shared-to-vps', 'From Shared Hosting to Docker & Traefik v3', 'Exact deployment blueprint for launching small and scaling to multi-container production.', 'video', 'paid', 1835],
+];
+foreach ($sampleStreams as $idx => [$sSlug, $sTitle, $sSum, $sKind, $sAccess, $sDur]) {
+    $streaming->saveVideo([
+        'slug' => $sSlug,
+        'title' => $sTitle,
+        'summary' => $sSum,
+        'media_kind' => $sKind,
+        'access_mode' => $sAccess,
+        'duration_sec' => $sDur,
+        'stream_url' => 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+        'status' => 'published',
+    ]);
+    $vRow = $streaming->findBySlug($sSlug, true);
+    if ($vRow !== null) {
+        $db->execute('UPDATE streaming_videos SET view_count = ? WHERE id = ?', [1240 + ($idx * 387), (int) $vRow['id']]);
+    }
+}
 
 // Flush WAL back into the single SQLite file so no -wal/-shm sidecars are needed.
 $db->pdo()->exec('PRAGMA journal_mode = DELETE;');

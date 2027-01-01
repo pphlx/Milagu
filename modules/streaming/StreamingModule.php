@@ -55,7 +55,7 @@ final class StreamingModule implements ModuleInterface
     public function boot(ModuleContext $context): void
     {
         $r = $context->router;
-        $r->get('/watch', fn (Request $req): Response => $this->renderCatalog());
+        $r->get('/watch', fn (Request $req): Response => $this->renderCatalog($req));
         $r->get('/watch/{slug}', fn (Request $req): Response => $this->renderPlayer((string) ($req->params['slug'] ?? '')));
 
         $r->get('/admin/streaming', fn (Request $req): Response => $this->adminIndex($req));
@@ -116,9 +116,11 @@ final class StreamingModule implements ModuleInterface
         }
     }
 
-    private function renderCatalog(): Response
+    private function renderCatalog(Request $request): Response
     {
-        return $this->renderThemed('Streaming Library', StreamingViews::catalog($this->repo->listVideos('published')), 'page');
+        $q = (string) ($request->query['q'] ?? '');
+        $filter = (string) ($request->query['filter'] ?? 'all');
+        return $this->renderThemed('Milagu Stream', StreamingViews::catalog($this->repo->listVideos('published'), $q, $filter), 'page');
     }
 
     private function renderPlayer(string $slug): Response
@@ -135,7 +137,8 @@ final class StreamingModule implements ModuleInterface
             $this->repo->incrementView((int) $video['id']);
             $video['view_count'] = ((int) ($video['view_count'] ?? 0)) + 1;
         }
-        return $this->renderThemed((string) $video['title'], StreamingViews::player($video, $hasAccess, $signed), 'player');
+        $upNext = $this->repo->listVideos('published', 12);
+        return $this->renderThemed((string) $video['title'], StreamingViews::player($video, $hasAccess, $signed, $upNext), 'player');
     }
 
     private function adminIndex(Request $request): Response

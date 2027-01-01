@@ -88,6 +88,11 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
 
       const outHeaders = [];
       const setCookies = [];
+      const skip = new Set([
+        'x-frame-options', 'strict-transport-security', 'cross-origin-opener-policy',
+        'cross-origin-embedder-policy', 'content-length', 'content-encoding',
+        'transfer-encoding', 'connection', 'keep-alive',
+      ]);
       if (response.headers) {
         for (const [k, v] of Object.entries(response.headers)) {
           const lower = k.toLowerCase();
@@ -96,8 +101,7 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
             setCookies.push(...vals);
             continue;
           }
-          // Let the parent Worker _headers control global CSP & COEP cleanly inside the iframe.
-          if (lower === 'x-frame-options' || lower === 'strict-transport-security' || lower === 'cross-origin-opener-policy') {
+          if (skip.has(lower)) {
             continue;
           }
           for (const item of vals) {
@@ -111,10 +115,16 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
       outHeaders.push(['Cross-Origin-Resource-Policy', 'same-origin']);
       outHeaders.push(['Cache-Control', 'no-store']);
 
-      const raw = response.bytes instanceof Uint8Array ? response.bytes : new Uint8Array();
+      if (response.errors && String(response.errors).trim() !== '') {
+        console.warn('[Milagu Sandbox PHP]', response.errors);
+      }
+
+      const status = response.httpStatusCode || 200;
+      const isEmpty = status === 204 || status === 304 || (status >= 300 && status < 400);
+      const raw = !isEmpty && response.bytes instanceof Uint8Array ? response.bytes : new Uint8Array();
       const copy = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
       return {
-        status: response.httpStatusCode || 200,
+        status,
         headers: outHeaders,
         body: copy,
       };
