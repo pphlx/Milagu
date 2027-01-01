@@ -929,10 +929,15 @@ a {
   padding: 48px 0 88px;
 }
 
+.mg-post-shell .mg-container {
+  max-width: 1320px;
+}
+
 .mg-post-grid {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 240px;
-  gap: 44px;
+  grid-template-columns: 215px minmax(0, 740px) 240px;
+  justify-content: center;
+  gap: 40px;
   align-items: start;
 }
 

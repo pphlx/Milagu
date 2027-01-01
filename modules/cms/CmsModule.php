@@ -465,11 +465,17 @@ final class CmsModule implements ModuleInterface
         $rawAssets = is_array($manifest['assets'] ?? null) ? $manifest['assets'] : [];
         $css = [];
         foreach ((array) ($rawAssets['css'] ?? []) as $file) {
-            $css[] = '/theme-assets/' . $themeSlug . '/' . basename((string) $file);
+            $name = basename((string) $file);
+            $disk = $this->themes->themeDir($themeSlug) . '/assets/' . $name;
+            $ver = is_file($disk) ? substr((string) hash_file('sha256', $disk), 0, 10) : App::VERSION;
+            $css[] = '/theme-assets/' . $themeSlug . '/' . $name . '?v=' . $ver;
         }
         $js = [];
         foreach ((array) ($rawAssets['js'] ?? []) as $file) {
-            $js[] = '/theme-assets/' . $themeSlug . '/' . basename((string) $file);
+            $name = basename((string) $file);
+            $disk = $this->themes->themeDir($themeSlug) . '/assets/' . $name;
+            $ver = is_file($disk) ? substr((string) hash_file('sha256', $disk), 0, 10) : App::VERSION;
+            $js[] = '/theme-assets/' . $themeSlug . '/' . $name . '?v=' . $ver;
         }
 
         return new ViewContext(
