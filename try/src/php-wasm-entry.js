@@ -74,6 +74,31 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
     }
   }
 
+  // Write an explicit front-controller router inside /www/public so PHPRequestHandler
+  // NEVER returns 404 on clean URLs (/blog, /shop, /courses, /billing, /watch, /admin, /docs).
+  php.writeFile(
+    '/www/public/__router__.php',
+    `<?php
+declare(strict_types=1);
+$target = (string) ($_GET['__milagu_uri'] ?? '/');
+if ($target === '' || $target[0] !== '/') {
+    $target = '/';
+}
+$q = parse_url($target, PHP_URL_QUERY);
+$_SERVER['REQUEST_URI'] = $target;
+$_SERVER['QUERY_STRING'] = is_string($q) ? $q : '';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['PHP_SELF'] = '/index.php';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['SERVER_PORT'] = '443';
+$_GET = [];
+if (is_string($q) && $q !== '') {
+    parse_str($q, $_GET);
+}
+require __DIR__ . '/index.php';
+`
+  );
+
   // Keep a lightweight per-tab cookie jar so PHP sessions & shopping carts persist until reload.
   const cookies = new Map();
   const cookieHeader = () => {
@@ -134,7 +159,7 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
       const bodyBytes = req.body && req.body.byteLength > 0 ? new Uint8Array(req.body) : undefined;
       const response = await handler.request({
         method: req.method || 'GET',
-        url: reqUrl,
+        url: `/__router__.php?__milagu_uri=${encodeURIComponent(reqUrl)}`,
         headers,
         body: bodyBytes,
       });

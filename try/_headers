@@ -7,7 +7,10 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'
 
 /vendor/*
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, max-age=86400, immutable
+
+/vendor/php-wasm.js
+  Cache-Control: public, max-age=120
 
 /milagu-demo.zip
   Cache-Control: public, max-age=300

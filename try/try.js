@@ -89,7 +89,7 @@ async function bootSandbox() {
       resetBtn.addEventListener('click', () => window.location.reload());
     }
     if (badgeEl) {
-      badgeEl.textContent = 'Admin: demo@milagu.local / milagu-demo';
+      badgeEl.hidden = false;
     }
     if (mainEl) {
       mainEl.classList.add('tr-main-live');

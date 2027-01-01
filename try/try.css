@@ -1,56 +1,114 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: #f8fafc;
   color: #0f172a;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
-.tr-header {
-  height: 56px;
-  padding: 0 20px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #ffffff;
+
+/* Native 38px dark admin-bar inspired by WordPress Playground — single clean bar, zero duplicate header. */
+.tr-bar {
+  height: 38px;
+  padding: 0 14px;
+  background: #111827;
+  color: #e5e7eb;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  font-size: 12.5px;
+  border-bottom: 1px solid #1f2937;
+  flex-shrink: 0;
+  z-index: 20;
+}
+.tr-bar-left, .tr-bar-right, .tr-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .tr-brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  color: #0f172a;
+  gap: 7px;
+  color: #f9fafb;
   text-decoration: none;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 13px;
+  letter-spacing: -0.01em;
 }
 .tr-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: #0f172a;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .tr-mark-dot {
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
-  background: #ffffff;
+  background: #111827;
 }
-.tr-badge {
+.tr-sep {
+  width: 1px;
+  height: 16px;
+  background: #374151;
+}
+.tr-meta {
+  color: #9ca3af;
   font-size: 12px;
-  font-weight: 600;
-  color: #9a3412;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
-  padding: 4px 10px;
-  border-radius: 999px;
+  white-space: nowrap;
 }
+.tr-nav button {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: #d1d5db;
+  font: 500 12.5px/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.tr-nav button:hover {
+  background: #1f2937;
+  color: #ffffff;
+}
+.tr-nav button.active {
+  background: #374151;
+  color: #ffffff;
+}
+.tr-creds {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: #d1d5db;
+  background: #1f2937;
+  border: 1px solid #374151;
+  padding: 3px 9px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.tr-cta {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 5px;
+  background: #2563eb;
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tr-cta:hover { background: #1d4ed8; }
+
 .tr-main {
   flex: 1;
   display: flex;
@@ -62,36 +120,6 @@ body {
   padding: 0;
   align-items: stretch;
   justify-content: stretch;
-}
-.tr-nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.tr-nav button {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.tr-nav button:hover {
-  background: #f1f5f9;
-}
-.tr-nav button.active {
-  background: #0f172a;
-  border-color: #0f172a;
-  color: #ffffff;
-}
-.tr-nav button.tr-reset {
-  border-color: #fed7aa;
-  background: #fff7ed;
-  color: #9a3412;
 }
 .tr-card {
   width: 100%;
@@ -157,9 +185,12 @@ body {
 .tr-btn-secondary { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
 .tr-frame {
   position: fixed;
-  inset: 56px 0 0 0;
+  inset: 38px 0 0 0;
   width: 100%;
-  height: calc(100vh - 56px);
+  height: calc(100vh - 38px);
   border: 0;
   background: #ffffff;
+}
+@media (max-width: 720px) {
+  .tr-meta, .tr-creds, .tr-sep { display: none; }
 }

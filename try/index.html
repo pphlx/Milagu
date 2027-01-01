@@ -3,28 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Try Milagu — Temporary In-Browser Sandbox</title>
+  <title>Try Milagu — Live Browser Sandbox</title>
   <link rel="stylesheet" href="./try.css">
 </head>
 <body>
-  <header class="tr-header">
-    <a class="tr-brand" href="/">
-      <span class="tr-mark" aria-hidden="true"><span class="tr-mark-dot"></span></span>
-      <span>Milagu Sandbox</span>
-    </a>
+  <header class="tr-bar">
+    <div class="tr-bar-left">
+      <a class="tr-brand" href="/" title="Milagu Sandbox">
+        <span class="tr-mark" aria-hidden="true"><span class="tr-mark-dot"></span></span>
+        <span>Milagu</span>
+      </a>
+      <span class="tr-sep" aria-hidden="true"></span>
+      <span class="tr-meta" id="tr-meta">Temporary &middot; Resets on reload</span>
+      <nav class="tr-nav" id="tr-nav" hidden>
+        <span class="tr-sep" aria-hidden="true"></span>
+        <button type="button" data-go="/">Site</button>
+        <button type="button" data-go="/admin">Admin</button>
+        <button type="button" data-go="/watch">Stream</button>
+        <button type="button" data-go="/courses">Academy</button>
+        <button type="button" id="tr-reset">Reset</button>
+      </nav>
+    </div>
 
-    <nav class="tr-nav" id="tr-nav" hidden>
-      <button type="button" data-go="/">Home</button>
-      <button type="button" data-go="/blog">Blog</button>
-      <button type="button" data-go="/shop">Shop</button>
-      <button type="button" data-go="/courses">Courses</button>
-      <button type="button" data-go="/billing">Billing</button>
-      <button type="button" data-go="/watch">Watch</button>
-      <button type="button" data-go="/admin">Admin</button>
-      <button type="button" class="tr-reset" id="tr-reset">Reset</button>
-    </nav>
-
-    <div class="tr-badge" id="tr-badge">Temporary &middot; Resets on Reload</div>
+    <div class="tr-bar-right">
+      <span class="tr-creds" id="tr-badge" hidden>demo@milagu.local / milagu-demo</span>
+      <a class="tr-cta" href="https://milagu.org/docs" target="_blank" rel="noopener noreferrer">Get Milagu &nearr;</a>
+    </div>
   </header>
 
   <main class="tr-main" id="tr-main">
