@@ -120,14 +120,20 @@ final class StreamingModule implements ModuleInterface
     {
         $q = (string) ($request->query['q'] ?? '');
         $filter = (string) ($request->query['filter'] ?? 'all');
-        return $this->renderThemed('Milagu Stream', StreamingViews::catalog($this->repo->listVideos('published'), $q, $filter), 'page');
+        $page = max(1, (int) ($request->query['page'] ?? 1));
+        $partial = ($request->query['partial'] ?? '') === '1';
+        $videos = $this->repo->listVideos('published', 200);
+        if ($partial) {
+            return Response::html(StreamingViews::catalogCards($videos, $q, $filter, $page, 6));
+        }
+        return $this->renderThemed('Milagu Stream', StreamingViews::catalog($videos, $q, $filter, $page, 6), 'page', 200, true);
     }
 
     private function renderPlayer(string $slug): Response
     {
         $video = $this->repo->findBySlug($slug, false);
         if ($video === null) {
-            return $this->renderThemed('Stream Not Found', '<p>Stream not found.</p>', 'error', 404);
+            return $this->renderThemed('Stream Not Found', '<p>Stream not found.</p>', 'error', 404, true);
         }
         $user = $this->auth->currentUser();
         $email = $user !== null ? (string) ($user['email'] ?? '') : '';
@@ -138,7 +144,7 @@ final class StreamingModule implements ModuleInterface
             $video['view_count'] = ((int) ($video['view_count'] ?? 0)) + 1;
         }
         $upNext = $this->repo->listVideos('published', 12);
-        return $this->renderThemed((string) $video['title'], StreamingViews::player($video, $hasAccess, $signed, $upNext), 'player');
+        return $this->renderThemed((string) $video['title'], StreamingViews::player($video, $hasAccess, $signed, $upNext), 'player', 200, true);
     }
 
     private function adminIndex(Request $request): Response
@@ -235,7 +241,7 @@ final class StreamingModule implements ModuleInterface
         }
     }
 
-    private function renderThemed(string $title, string $html, string $layoutKey, int $status = 200): Response
+    private function renderThemed(string $title, string $html, string $layoutKey, int $status = 200, bool $hideFooter = false): Response
     {
         $themeSlug = 'milagu-org';
         $manifest = $this->themes->loadManifest($themeSlug);
@@ -266,7 +272,7 @@ final class StreamingModule implements ModuleInterface
                 ],
                 'footer' => [],
             ],
-            page: ['title' => $title, 'html' => $html, 'blocks' => [], 'wide' => true],
+            page: ['title' => $title, 'html' => $html, 'blocks' => [], 'wide' => true, 'hideFooter' => $hideFooter],
             items: [],
             user: $this->auth->currentUser(),
             csrf: Csrf::token(),

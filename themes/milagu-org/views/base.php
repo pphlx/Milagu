@@ -73,6 +73,7 @@
 
   <main><?= $contentHtml ?></main>
 
+  <?php if (empty($ctx->page['hideFooter'])): ?>
   <footer class="mg-footer">
     <div class="mg-container">
       <div class="mg-footer-grid">
@@ -125,5 +126,6 @@
       </div>
     </div>
   </footer>
+  <?php endif; ?>
 </body>
 </html>

@@ -7,8 +7,8 @@ namespace Milagu\Modules\Streaming;
 use Milagu\Core\Module\AdminShell;
 
 /**
- * Presentation helpers for Milagu Stream (modern video platform UI) & native Admin console.
- * Strict CSP: zero inline JS or event handlers. Original Milagu Stream branding.
+ * Presentation helpers for Milagu Stream (YouTube-class app UI) & native Admin console.
+ * Strict CSP: zero inline JS or event handlers. Infinite scroll runs via theme.js.
  */
 final class StreamingViews
 {
@@ -54,96 +54,18 @@ final class StreamingViews
         return $palettes[abs(crc32($slug)) % count($palettes)];
     }
 
-    private static function styles(): string
+    /**
+     * @param list<array<string, mixed>> $videos
+     * @return list<array<string, mixed>>
+     */
+    private static function filterVideos(array $videos, string $query, string $filter): array
     {
-        return '<style>
-.ms-wrap{max-width:1280px;margin:0 auto;padding:4px 0 40px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
-.ms-wrap a{text-decoration:none}
-.ms-wrap a.ms-card,.ms-wrap a.ms-next-item,.ms-wrap a.ms-chip{color:#0f172a}
-.ms-wrap a.ms-chip.active,.ms-wrap a.ms-sub-btn,.ms-wrap a.ms-hero{color:#fff}
-.ms-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:20px}
-.ms-brand-row{display:flex;align-items:center;gap:10px}
-.ms-logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#c2410c,#ea580c);color:#fff;display:grid;place-items:center;font-weight:900;font-size:15px;box-shadow:0 6px 16px -6px rgba(194,65,12,.55)}
-.ms-brand-row strong{font-size:19px;letter-spacing:-.02em}
-.ms-brand-row span{font-size:12px;color:#64748b;font-weight:500}
-.ms-search{display:flex;align-items:center;flex:1;max-width:520px;border:1px solid #cbd5e1;border-radius:999px;background:#fff;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04)}
-.ms-search input{flex:1;border:0;outline:0;height:40px;padding:0 16px;font-size:14px;color:#0f172a;background:transparent}
-.ms-search button{height:40px;padding:0 18px;border:0;border-left:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-weight:600;font-size:13px;cursor:pointer}
-.ms-search button:hover{background:#e2e8f0}
-.ms-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
-.ms-chip{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:999px;background:#f1f5f9;color:#0f172a;font-size:13px;font-weight:600;text-decoration:none;border:1px solid transparent;transition:all .14s ease}
-.ms-chip:hover{background:#e2e8f0}
-.ms-chip.active{background:#0f172a;color:#fff}
-.ms-hero{display:grid;grid-template-columns:1.35fr 1fr;gap:0;border-radius:18px;overflow:hidden;background:#0b1120;color:#fff;margin-bottom:28px;box-shadow:0 24px 50px -28px rgba(15,23,42,.55);text-decoration:none}
-.ms-hero-media{position:relative;min-height:270px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.ms-hero-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.ms-hero-scrim{position:absolute;inset:0;background:linear-gradient(90deg,rgba(2,6,23,.25) 0%,rgba(2,6,23,.55) 100%)}
-.ms-play-ring{position:relative;z-index:2;width:68px;height:68px;border-radius:999px;background:rgba(15,23,42,.68);border:2px solid rgba(255,255,255,.88);display:grid;place-items:center;color:#fff;font-size:24px;padding-left:4px;backdrop-filter:blur(6px);transition:transform .16s ease}
-.ms-hero:hover .ms-play-ring{transform:scale(1.07)}
-.ms-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .28s ease}
-.ms-card:hover .ms-thumb img{transform:scale(1.04)}
-.ms-thumb-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(2,6,23,.18) 0%,rgba(2,6,23,.05) 45%,rgba(2,6,23,.42) 100%)}
-.ms-thumb-play{position:relative;z-index:2;width:46px;height:46px;border-radius:999px;background:rgba(15,23,42,.58);border:1.5px solid rgba(255,255,255,.85);display:grid;place-items:center;font-size:16px;padding-left:3px;backdrop-filter:blur(4px)}
-.ms-thumb-label{position:absolute;z-index:3;left:10px;top:10px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:rgba(15,23,42,.74);color:#fff;backdrop-filter:blur(4px)}
-.ms-thumb-label.lock{background:rgba(194,65,12,.94)}
-.ms-thumb-label.free{background:rgba(4,120,87,.92)}
-.ms-dur{position:absolute;z-index:3;right:8px;bottom:8px;background:rgba(2,6,23,.88);color:#fff;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:5px;font-variant-numeric:tabular-nums}
-.ms-next-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.ms-hero-body{padding:28px 30px;display:flex;flex-direction:column;justify-content:center;gap:12px}
-.ms-hero-tag{display:inline-flex;align-self:flex-start;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:rgba(251,146,60,.2);color:#fdba74;border:1px solid rgba(251,146,60,.35)}
-.ms-hero-body h2{margin:0;font-size:26px;line-height:1.2;letter-spacing:-.02em;color:#fff}
-.ms-hero-body p{margin:0;font-size:14px;color:#cbd5e1;line-height:1.55}
-.ms-hero-meta{font-size:12.5px;color:#94a3b8}
-.ms-hero-cta{display:inline-flex;align-self:flex-start;align-items:center;gap:8px;height:40px;padding:0 20px;border-radius:10px;background:#ea580c;color:#fff;font-weight:700;font-size:14px;margin-top:4px}
-.ms-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:22px 18px}
-.ms-card{display:flex;flex-direction:column;text-decoration:none;color:inherit;transition:transform .16s ease}
-.ms-card:hover{transform:translateY(-3px)}
-.ms-thumb{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#fff;background:#0f172a;box-shadow:0 8px 24px -14px rgba(15,23,42,.35)}
-.ms-thumb img{width:100%;height:100%;object-fit:cover}
-.ms-thumb-label{position:absolute;left:12px;top:10px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:rgba(15,23,42,.68);color:#fff;backdrop-filter:blur(4px)}
-.ms-thumb-label.lock{background:rgba(194,65,12,.92)}
-.ms-thumb-label.free{background:rgba(4,120,87,.9)}
-.ms-thumb-play{width:46px;height:46px;border-radius:999px;background:rgba(255,255,255,.22);border:1.5px solid rgba(255,255,255,.72);display:grid;place-items:center;font-size:16px;padding-left:3px;backdrop-filter:blur(4px)}
-.ms-dur{position:absolute;right:8px;bottom:8px;background:rgba(2,6,23,.86);color:#fff;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:5px;font-variant-numeric:tabular-nums}
-.ms-meta-row{display:flex;gap:11px;padding-top:11px;align-items:flex-start}
-.ms-avatar{width:34px;height:34px;border-radius:999px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;flex-shrink:0}
-.ms-title{margin:0 0 4px;font-size:15px;font-weight:700;line-height:1.32;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.ms-sub{margin:0;font-size:12.5px;color:#64748b;line-height:1.4}
-.ms-watch{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start}
-.ms-stage{aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#020617;box-shadow:0 20px 50px -24px rgba(2,6,23,.65);display:flex;align-items:center;justify-content:center}
-.ms-stage video{width:100%;height:100%;display:block;background:#020617}
-.ms-audio-stage{border-radius:16px;padding:34px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff}
-.ms-audio-stage audio{width:100%;margin-top:18px}
-.ms-paywall{position:relative;min-height:380px;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 32px;color:#fff;background:linear-gradient(135deg,#0f172a 0%,#312e81 55%,#7c2d12 100%);box-shadow:0 20px 50px -24px rgba(2,6,23,.65)}
-.ms-paywall h2{margin:12px 0 10px;font-size:26px;line-height:1.25;color:#fff;max-width:620px}
-.ms-paywall p{margin:0 0 24px;color:#e2e8f0;max-width:500px;font-size:14.5px;line-height:1.6}
-.ms-watch-title{margin:16px 0 10px;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.28}
-.ms-channel-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #e2e8f0}
-.ms-channel{display:flex;align-items:center;gap:12px}
-.ms-sub-btn{display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:999px;background:#0f172a;color:#fff;font-size:13px;font-weight:700;text-decoration:none}
-.ms-actions{display:flex;gap:8px;flex-wrap:wrap}
-.ms-pill{display:inline-flex;align-items:center;height:34px;padding:0 13px;border-radius:999px;background:#f1f5f9;color:#0f172a;font-size:12.5px;font-weight:600;text-decoration:none}
-.ms-desc{margin-top:14px;padding:16px 18px;border-radius:14px;background:#f1f5f9;font-size:14px;line-height:1.6;color:#1e293b}
-.ms-desc-meta{font-weight:700;font-size:13px;margin-bottom:6px;color:#0f172a}
-.ms-rail h3{margin:0 0 12px;font-size:15px;font-weight:800;letter-spacing:-.01em}
-.ms-next-item{display:grid;grid-template-columns:152px minmax(0,1fr);gap:10px;text-decoration:none;color:inherit;margin-bottom:12px;padding:6px;border-radius:10px;transition:background .12s ease}
-.ms-next-item:hover{background:#f1f5f9}
-.ms-next-thumb{position:relative;aspect-ratio:16/9;border-radius:9px;overflow:hidden;display:grid;place-items:center;color:#fff;font-size:13px}
-.ms-next-title{margin:0 0 4px;font-size:13.5px;font-weight:700;line-height:1.3;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-@media(max-width:980px){.ms-hero,.ms-watch{grid-template-columns:1fr}.ms-hero-media{min-height:200px}}
-</style>';
-    }
-
-    /** @param list<array<string, mixed>> $videos */
-    public static function catalog(array $videos, string $query = '', string $filter = 'all'): string
-    {
-        $q = trim($query);
+        $q = strtolower(trim($query));
         $f = strtolower(trim($filter));
         if (!in_array($f, ['all', 'free', 'subscriber', 'paid', 'video', 'audio'], true)) {
             $f = 'all';
         }
-
-        $filtered = [];
+        $out = [];
         foreach ($videos as $v) {
             if ($f === 'free' || $f === 'subscriber' || $f === 'paid') {
                 if (($v['access_mode'] ?? 'free') !== $f) {
@@ -156,102 +78,179 @@ final class StreamingViews
             }
             if ($q !== '') {
                 $hay = strtolower(((string) ($v['title'] ?? '')) . ' ' . ((string) ($v['summary'] ?? '')));
-                if (!str_contains($hay, strtolower($q))) {
+                if (!str_contains($hay, $q)) {
                     continue;
                 }
             }
-            $filtered[] = $v;
+            $out[] = $v;
         }
+        return $out;
+    }
 
-        $html = self::styles() . '<div class="ms-wrap">';
-        $html .= '<div class="ms-topbar">'
-            . '<div class="ms-brand-row"><div class="ms-logo">&#9654;</div><div><strong>Milagu Stream</strong><br><span>Video &amp; Audio Platform &middot; Signed HLS CDN</span></div></div>'
-            . '<form class="ms-search" method="get" action="/watch">'
-            . '<input type="hidden" name="filter" value="' . self::e($f) . '">'
-            . '<input type="search" name="q" value="' . self::e($q) . '" placeholder="Search streams, tutorials, workshops...">'
-            . '<button type="submit">Search</button>'
-            . '</form></div>';
+    private static function styles(): string
+    {
+        return '<style>
+.ms-app{display:grid;grid-template-columns:76px minmax(0,1fr);gap:24px;max-width:1360px;margin:0 auto;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.ms-app a,.ms-wrap a{text-decoration:none}
+.ms-app a.ms-card,.ms-wrap a.ms-next-item,.ms-app a.ms-chip,.ms-app a.ms-rail-btn{color:#0f172a}
+.ms-app a.ms-chip.active,.ms-wrap a.ms-sub-btn{color:#fff}
+.ms-side{position:sticky;top:76px;align-self:start;display:flex;flex-direction:column;gap:4px}
+.ms-rail-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:12px 4px;border-radius:12px;font-size:10.5px;font-weight:600;color:#334155;transition:background .12s ease}
+.ms-rail-btn:hover,.ms-rail-btn.active{background:#f1f5f9;color:#0f172a}
+.ms-rail-btn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ms-feed-top{position:sticky;top:66px;z-index:10;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);padding:8px 0 14px;margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.ms-chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ms-chip{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:9px;background:#f1f5f9;color:#0f172a;font-size:13px;font-weight:600;transition:background .12s ease}
+.ms-chip:hover{background:#e2e8f0}
+.ms-chip.active{background:#0f172a;color:#fff}
+.ms-search{display:flex;align-items:center;width:100%;max-width:340px;border:1px solid #d1d5db;border-radius:999px;background:#fff;overflow:hidden}
+.ms-search input{flex:1;border:0;outline:0;height:36px;padding:0 14px;font-size:13.5px;color:#0f172a;background:transparent}
+.ms-search button{height:36px;padding:0 14px;border:0;border-left:1px solid #e5e7eb;background:#f9fafb;color:#0f172a;font-weight:600;font-size:12.5px;cursor:pointer}
+.ms-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 18px}
+.ms-card{display:flex;flex-direction:column;transition:transform .14s ease}
+.ms-thumb{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#0f172a}
+.ms-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transition:transform .24s ease}
+.ms-card:hover .ms-thumb img{transform:scale(1.03)}
+.ms-dur{position:absolute;z-index:2;right:8px;bottom:8px;background:rgba(2,6,23,.84);color:#fff;font-size:11.5px;font-weight:700;padding:2px 6px;border-radius:5px;font-variant-numeric:tabular-nums}
+.ms-tag{position:absolute;z-index:2;left:8px;bottom:8px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:rgba(194,65,12,.92);color:#fff}
+.ms-meta-row{display:flex;gap:11px;padding-top:11px;align-items:flex-start}
+.ms-avatar{width:36px;height:36px;border-radius:999px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;flex-shrink:0}
+.ms-title{margin:0 0 4px;font-size:15px;font-weight:700;line-height:1.34;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ms-sub{margin:0;font-size:12.5px;color:#64748b;line-height:1.42}
+.ms-more-wrap{display:flex;justify-content:center;padding:34px 0 12px}
+.ms-more-btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 22px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:13.5px;font-weight:600;cursor:pointer}
+.ms-more-btn:hover{background:#f1f5f9}
+.ms-wrap{max-width:1320px;margin:0 auto;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.ms-watch{display:grid;grid-template-columns:minmax(0,1fr) 368px;gap:24px;align-items:start}
+.ms-stage{aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#020617;box-shadow:0 18px 42px -24px rgba(2,6,23,.55);display:flex;align-items:center;justify-content:center}
+.ms-stage video{width:100%;height:100%;display:block;background:#020617}
+.ms-audio-stage{border-radius:14px;padding:34px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff}
+.ms-audio-stage audio{width:100%;margin-top:18px}
+.ms-paywall{position:relative;min-height:380px;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 32px;color:#fff;background:linear-gradient(135deg,#0f172a 0%,#312e81 55%,#7c2d12 100%);box-shadow:0 20px 50px -24px rgba(2,6,23,.65)}
+.ms-paywall h2{margin:12px 0 10px;font-size:26px;line-height:1.25;color:#fff;max-width:620px}
+.ms-paywall p{margin:0 0 24px;color:#e2e8f0;max-width:500px;font-size:14.5px;line-height:1.6}
+.ms-hero-tag{display:inline-flex;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:rgba(251,146,60,.2);color:#fdba74;border:1px solid rgba(251,146,60,.35)}
+.ms-watch-title{margin:14px 0 10px;font-size:21px;font-weight:800;letter-spacing:-.02em;line-height:1.28}
+.ms-channel-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #e2e8f0}
+.ms-channel{display:flex;align-items:center;gap:12px}
+.ms-sub-btn{display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:999px;background:#0f172a;color:#fff;font-size:13px;font-weight:700}
+.ms-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ms-pill{display:inline-flex;align-items:center;height:34px;padding:0 13px;border-radius:999px;background:#f1f5f9;color:#0f172a;font-size:12.5px;font-weight:600}
+.ms-desc{margin-top:14px;padding:15px 18px;border-radius:12px;background:#f1f5f9;font-size:14px;line-height:1.6;color:#1e293b}
+.ms-desc-meta{font-weight:700;font-size:13px;margin-bottom:6px;color:#0f172a}
+.ms-rail h3{margin:0 0 12px;font-size:15px;font-weight:800;letter-spacing:-.01em}
+.ms-next-item{display:grid;grid-template-columns:160px minmax(0,1fr);gap:10px;margin-bottom:12px;padding:4px;border-radius:10px;transition:background .12s ease}
+.ms-next-item:hover{background:#f1f5f9}
+.ms-next-thumb{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#0f172a}
+.ms-next-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.ms-next-title{margin:0 0 4px;font-size:13.5px;font-weight:700;line-height:1.3;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:1100px){.ms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:960px){.ms-app{grid-template-columns:1fr}.ms-side{display:none}.ms-watch{grid-template-columns:1fr}}
+@media(max-width:620px){.ms-grid{grid-template-columns:1fr}}
+</style>';
+    }
 
-        $chips = [
-            'all' => 'All',
-            'video' => 'Videos',
-            'audio' => 'Audio & Podcasts',
-            'free' => 'Free',
-            'subscriber' => 'Members Only',
-            'paid' => 'Premium',
-        ];
-        $html .= '<div class="ms-chips">';
-        foreach ($chips as $key => $label) {
-            $href = '/watch?filter=' . rawurlencode($key) . ($q !== '' ? '&q=' . rawurlencode($q) : '');
-            $cls = $f === $key ? 'ms-chip active' : 'ms-chip';
-            $html .= '<a class="' . $cls . '" href="' . self::e($href) . '">' . self::e($label) . '</a>';
-        }
-        $html .= '</div>';
-
-        if ($filtered === []) {
-            return $html . '<div style="border:1px solid #e2e8f0;border-radius:16px;padding:42px;text-align:center;background:#fff"><h3 style="margin:0 0 8px">No matching streams</h3><p style="margin:0;color:#64748b">Try clearing your filter or publish a new stream in <code>/admin/streaming</code>.</p></div></div>';
-        }
-
-        // Featured spotlight hero on unfiltered catalog view (prefer a FREE playable video first).
-        $gridVideos = $filtered;
-        if ($q === '' && $f === 'all' && count($filtered) >= 2) {
-            $heroIdx = 0;
-            foreach ($filtered as $i => $cand) {
-                if (($cand['access_mode'] ?? 'free') === 'free' && ($cand['media_kind'] ?? 'video') === 'video') {
-                    $heroIdx = $i;
-                    break;
-                }
-            }
-            $hero = $gridVideos[$heroIdx];
-            array_splice($gridVideos, $heroIdx, 1);
-            $heroMode = (string) ($hero['access_mode'] ?? 'free');
-            $heroDur = self::fmtDuration((int) ($hero['duration_sec'] ?? 0));
-            $heroPoster = (string) ($hero['poster_url'] ?? '');
-            $html .= '<a class="ms-hero" href="/watch/' . self::e($hero['slug']) . '">'
-                . '<div class="ms-hero-media" style="background:' . self::coverPalette((string) $hero['slug']) . '">'
-                . ($heroPoster !== '' ? '<img src="' . self::e($heroPoster) . '" alt="' . self::e($hero['title']) . '" loading="eager">' : '')
-                . '<div class="ms-hero-scrim"></div>'
-                . '<div class="ms-play-ring">&#9654;</div>'
-                . '<span class="ms-dur">' . self::e($heroDur) . '</span>'
-                . '</div>'
-                . '<div class="ms-hero-body">'
-                . '<span class="ms-hero-tag">Featured &middot; ' . self::e(ucfirst($heroMode)) . '</span>'
-                . '<h2>' . self::e($hero['title']) . '</h2>'
-                . '<p>' . self::e($hero['summary'] ?? '') . '</p>'
-                . '<div class="ms-hero-meta">Milagu Originals &middot; ' . self::e(self::fmtViews((int) ($hero['view_count'] ?? 0))) . ' &middot; ' . self::e($heroDur) . '</div>'
-                . '<span class="ms-hero-cta">&#9654; Watch Now</span>'
-                . '</div></a>';
-        }
-
-        $html .= '<div class="ms-grid">';
-        foreach ($gridVideos as $v) {
+    /** @param list<array<string, mixed>> $slice */
+    private static function renderCardMarkup(array $slice): string
+    {
+        $html = '';
+        foreach ($slice as $v) {
             $mode = (string) ($v['access_mode'] ?? 'free');
             $kind = (string) ($v['media_kind'] ?? 'video');
             $slug = (string) ($v['slug'] ?? '');
             $dur = self::fmtDuration((int) ($v['duration_sec'] ?? 0));
-            $badgeCls = $mode === 'free' ? 'ms-thumb-label free' : 'ms-thumb-label lock';
-            $badgeTxt = $mode === 'free' ? 'Free' : ucfirst($mode);
             $poster = (string) ($v['poster_url'] ?? '');
             $html .= '<a class="ms-card" href="/watch/' . self::e($slug) . '">'
-                . '<div class="ms-thumb" style="background:' . self::coverPalette($slug) . '">';
-            if ($poster !== '') {
-                $html .= '<img src="' . self::e($poster) . '" alt="' . self::e($v['title']) . '" loading="lazy">';
-            }
-            $html .= '<div class="ms-thumb-scrim"></div>'
-                . '<div class="ms-thumb-play">' . ($kind === 'audio' ? '&#9835;' : '&#9654;') . '</div>'
-                . '<span class="' . $badgeCls . '">' . self::e($badgeTxt) . '</span>'
+                . '<div class="ms-thumb" style="background:' . self::coverPalette($slug) . '">'
+                . ($poster !== '' ? '<img src="' . self::e($poster) . '" alt="' . self::e($v['title']) . '" loading="lazy">' : '')
+                . ($mode !== 'free' ? '<span class="ms-tag">' . self::e(ucfirst($mode)) . '</span>' : '')
                 . '<span class="ms-dur">' . self::e($dur) . '</span>'
                 . '</div>'
                 . '<div class="ms-meta-row">'
                 . '<div class="ms-avatar">M</div>'
                 . '<div><h3 class="ms-title">' . self::e($v['title']) . '</h3>'
-                . '<p class="ms-sub">Milagu Originals &middot; ' . self::e(ucfirst($kind)) . '<br>' . self::e(self::fmtViews((int) ($v['view_count'] ?? 0))) . '</p></div>'
+                . '<p class="ms-sub">Milagu Originals &middot; ' . self::e(self::fmtViews((int) ($v['view_count'] ?? 0))) . ' &middot; ' . self::e(ucfirst($kind)) . '</p></div>'
                 . '</div></a>';
+        }
+        return $html;
+    }
+
+    /**
+     * Partial HTML chunk used by infinite scroll lazy-loading (`GET /watch?partial=1&page=N`).
+     *
+     * @param list<array<string, mixed>> $videos
+     */
+    public static function catalogCards(array $videos, string $query = '', string $filter = 'all', int $page = 1, int $perPage = 6): string
+    {
+        $filtered = self::filterVideos($videos, $query, $filter);
+        $offset = max(0, ($page - 1) * $perPage);
+        $slice = array_slice($filtered, $offset, $perPage);
+        $hasMore = ($offset + $perPage) < count($filtered);
+        $nextUrl = $hasMore
+            ? '/watch?partial=1&page=' . ($page + 1) . '&filter=' . rawurlencode($filter) . ($query !== '' ? '&q=' . rawurlencode($query) : '')
+            : '';
+        return self::renderCardMarkup($slice)
+            . ($nextUrl !== '' ? '<span data-ms-next-url="' . self::e($nextUrl) . '" hidden></span>' : '');
+    }
+
+    /** @param list<array<string, mixed>> $videos */
+    public static function catalog(array $videos, string $query = '', string $filter = 'all', int $page = 1, int $perPage = 6): string
+    {
+        $q = trim($query);
+        $f = strtolower(trim($filter));
+        if (!in_array($f, ['all', 'free', 'subscriber', 'paid', 'video', 'audio'], true)) {
+            $f = 'all';
+        }
+        $filtered = self::filterVideos($videos, $q, $f);
+        $initialCount = max($perPage, $page * $perPage);
+        $slice = array_slice($filtered, 0, $initialCount);
+        $hasMore = count($filtered) > count($slice);
+        $nextUrl = '/watch?partial=1&page=' . ((int) ceil(count($slice) / $perPage) + 1) . '&filter=' . rawurlencode($f) . ($q !== '' ? '&q=' . rawurlencode($q) : '');
+
+        $html = self::styles() . '<div class="ms-app">';
+        // YouTube-style compact left icon rail
+        $html .= '<aside class="ms-side" aria-label="Stream navigation">'
+            . '<a class="ms-rail-btn active" href="/watch"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>'
+            . '<a class="ms-rail-btn" href="/watch?filter=free"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>Free</span></a>'
+            . '<a class="ms-rail-btn" href="/courses"><svg viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg><span>Courses</span></a>'
+            . '<a class="ms-rail-btn" href="/shop"><svg viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg><span>Store</span></a>'
+            . '<a class="ms-rail-btn" href="/billing"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg><span>Plans</span></a>'
+            . '</aside>';
+
+        $html .= '<div>';
+        $html .= '<div class="ms-feed-top"><div class="ms-chips">';
+        foreach ([
+            'all' => 'All',
+            'free' => 'Free',
+            'subscriber' => 'Members Only',
+            'paid' => 'Premium',
+            'video' => 'Videos',
+            'audio' => 'Audio',
+        ] as $key => $label) {
+            $href = '/watch?filter=' . rawurlencode($key) . ($q !== '' ? '&q=' . rawurlencode($q) : '');
+            $html .= '<a class="' . ($f === $key ? 'ms-chip active' : 'ms-chip') . '" href="' . self::e($href) . '">' . self::e($label) . '</a>';
+        }
+        $html .= '</div>'
+            . '<form class="ms-search" method="get" action="/watch">'
+            . '<input type="hidden" name="filter" value="' . self::e($f) . '">'
+            . '<input type="search" name="q" value="' . self::e($q) . '" placeholder="Search streams...">'
+            . '<button type="submit">Search</button>'
+            . '</form></div>';
+
+        if ($slice === []) {
+            return $html . '<div style="border:1px solid #e2e8f0;border-radius:16px;padding:42px;text-align:center;background:#fff"><h3 style="margin:0 0 8px">No matching streams</h3><p style="margin:0;color:#64748b">Clear your filter or add a stream in <code>/admin/streaming</code>.</p></div></div></div>';
+        }
+
+        $html .= '<div class="ms-grid" data-ms-feed>' . self::renderCardMarkup($slice) . '</div>';
+        if ($hasMore) {
+            $html .= '<div class="ms-more-wrap"><button type="button" class="ms-more-btn" data-ms-loadmore data-ms-next="' . self::e($nextUrl) . '">Load more videos</button></div>';
         }
         return $html . '</div></div>';
     }
 
     /**
+     * YouTube-class watch page (no back link, no footer, crisp Up Next rail).
+     *
      * @param array<string, mixed> $video
      * @param list<array<string, mixed>> $upNext
      */
@@ -263,15 +262,13 @@ final class StreamingViews
         $views = self::fmtViews((int) ($video['view_count'] ?? 0));
         $dur = self::fmtDuration((int) ($video['duration_sec'] ?? 0));
 
-        $html = self::styles() . '<div class="ms-wrap">';
-        $html .= '<p style="margin:0 0 14px"><a href="/watch" style="color:#475569;font-weight:600;font-size:13.5px;text-decoration:none">&larr; Back to Milagu Stream</a></p>';
-        $html .= '<div class="ms-watch"><div>';
+        $html = self::styles() . '<div class="ms-wrap"><div class="ms-watch"><div>';
 
         if (!$hasAccess) {
             $html .= '<div class="ms-paywall">'
                 . '<span class="ms-hero-tag">' . self::e(ucfirst($mode)) . ' Access Required</span>'
                 . '<h2>Unlock &ldquo;' . self::e($video['title']) . '&rdquo;</h2>'
-                . '<p>This stream uses Milagu&rsquo;s isolated entitlement paywall and short-lived HMAC-signed HLS CDN URLs. Subscribe via Billing or purchase via Shop to unlock instantly.</p>'
+                . '<p>This stream uses Milagu&rsquo;s isolated entitlement paywall and short-lived HMAC-signed playback URLs. Subscribe via Billing or purchase via Shop to unlock instantly.</p>'
                 . '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">'
                 . '<a href="/billing" style="padding:11px 22px;border-radius:999px;background:#ea580c;color:#fff;font-weight:700;text-decoration:none;font-size:14px">Unlock with Membership</a>'
                 . '<a href="/shop" style="padding:11px 22px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);color:#fff;font-weight:600;text-decoration:none;font-size:14px">Buy in Shop</a>'
@@ -305,7 +302,6 @@ final class StreamingViews
             . '<p style="margin:0">' . self::e($video['summary'] ?? 'No description provided.') . '</p>'
             . '</div></div>';
 
-        // Right rail: Up Next playlist
         $html .= '<aside class="ms-rail"><h3>Up Next</h3>';
         $shown = 0;
         foreach ($upNext as $item) {
@@ -319,18 +315,14 @@ final class StreamingViews
             $html .= '<a class="ms-next-item" href="/watch/' . self::e($iSlug) . '">'
                 . '<div class="ms-next-thumb" style="background:' . self::coverPalette($iSlug) . '">'
                 . ($iPoster !== '' ? '<img src="' . self::e($iPoster) . '" alt="' . self::e($item['title']) . '" loading="lazy">' : '')
-                . '<span style="position:relative;z-index:2;text-shadow:0 1px 6px rgba(0,0,0,.75)">' . (($item['media_kind'] ?? 'video') === 'audio' ? '&#9835;' : '&#9654;') . '</span>'
                 . '<span class="ms-dur" style="font-size:10.5px;padding:1px 5px">' . self::e(self::fmtDuration((int) ($item['duration_sec'] ?? 0))) . '</span>'
                 . '</div>'
                 . '<div><p class="ms-next-title">' . self::e($item['title']) . '</p>'
                 . '<p class="ms-sub">Milagu Originals<br>' . self::e(self::fmtViews((int) ($item['view_count'] ?? 0))) . ($iMode !== 'free' ? ' &middot; ' . self::e(ucfirst($iMode)) : '') . '</p></div>'
                 . '</a>';
-            if ($shown >= 8) {
+            if ($shown >= 10) {
                 break;
             }
-        }
-        if ($shown === 0) {
-            $html .= '<p class="ms-sub">No additional streams published yet.</p>';
         }
         return $html . '</aside></div></div>';
     }
@@ -357,7 +349,7 @@ final class StreamingViews
             . '<select class="mlg-select" name="media_kind"><option value="video">Video</option><option value="audio">Audio</option></select>'
             . '<select class="mlg-select" name="access_mode"><option value="free">Free</option><option value="subscriber">Subscriber</option><option value="paid">Paid</option></select>'
             . '<input class="mlg-input" name="duration_sec" type="number" min="0" value="0" placeholder="Duration (sec)">'
-            . '<input class="mlg-input" name="stream_url" type="url" placeholder="https://cdn.example.com/video.m3u8" required style="grid-column:1/-1">'
+            . '<input class="mlg-input" name="stream_url" type="url" placeholder="https://cdn.example.com/video.mp4" required style="grid-column:1/-1">'
             . '<input class="mlg-input" name="summary" placeholder="Short summary" style="grid-column:1/-1">'
             . '<div><button class="mlg-btn mlg-btn-primary" type="submit">Save Stream</button></div>'
             . '</form></div>';

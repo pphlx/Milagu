@@ -94,4 +94,51 @@
       }
     }
   }
+
+  // Infinite scroll lazy-loading for Milagu Stream (/watch) — zero inline JS, strict CSP safe
+  const streamFeed = document.querySelector('[data-ms-feed]');
+  const loadMoreBtn = document.querySelector('[data-ms-loadmore]');
+  if (streamFeed && loadMoreBtn) {
+    let busy = false;
+    const loadNext = () => {
+      const nextUrl = loadMoreBtn.getAttribute('data-ms-next') || '';
+      if (!nextUrl || busy) return;
+      busy = true;
+      loadMoreBtn.textContent = 'Loading more videos...';
+      fetch(nextUrl, { headers: { 'X-Requested-With': 'fetch' } })
+        .then((r) => (r.ok ? r.text() : ''))
+        .then((html) => {
+          if (!html.trim()) {
+            loadMoreBtn.remove();
+            return;
+          }
+          const tpl = document.createElement('template');
+          tpl.innerHTML = html;
+          const nextMeta = tpl.content.querySelector('[data-ms-next-url]');
+          const nextHref = nextMeta ? nextMeta.getAttribute('data-ms-next-url') : '';
+          if (nextMeta) nextMeta.remove();
+          streamFeed.appendChild(tpl.content);
+          if (nextHref) {
+            loadMoreBtn.setAttribute('data-ms-next', nextHref);
+            loadMoreBtn.textContent = 'Load more videos';
+          } else {
+            loadMoreBtn.remove();
+          }
+        })
+        .catch(() => { loadMoreBtn.textContent = 'Load more videos'; })
+        .finally(() => { busy = false; });
+    };
+
+    loadMoreBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      loadNext();
+    });
+
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) loadNext();
+      }, { rootMargin: '320px 0px' });
+      io.observe(loadMoreBtn);
+    }
+  }
 })();
