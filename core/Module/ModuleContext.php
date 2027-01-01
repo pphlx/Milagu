@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Milagu\Core\Module;
 
 use Milagu\Core\Auth\Auth;
+use Milagu\Core\Auth\MemberAuth;
 use Milagu\Core\Content\StaticCache;
 use Milagu\Core\Contract\ThemeInstaller;
 use Milagu\Core\Contract\ThemeLoader;
@@ -13,6 +14,7 @@ use Milagu\Core\Db\DatabaseRegistry;
 use Milagu\Core\Db\Migrator;
 use Milagu\Core\Env;
 use Milagu\Core\Events\EventBus;
+use Milagu\Core\Events\Scheduler;
 use Milagu\Core\Http\DeployReceiver;
 use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Router;
@@ -62,6 +64,8 @@ final class ModuleContext
         public readonly array $trustedProxies = [],
         public readonly ?MailRouter $mail = null,
         public readonly ?AudienceManager $audience = null,
+        public readonly ?MemberAuth $members = null,
+        public readonly ?Scheduler $scheduler = null,
     ) {
     }
 

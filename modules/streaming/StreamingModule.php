@@ -146,7 +146,8 @@ final class StreamingModule implements ModuleInterface
         }
         $flashData = Flash::consume();
         $flash = $flashData !== null ? $flashData['message'] : '';
-        return Response::html(StreamingViews::admin($this->repo->listVideos(null), $this->repo->listEntitlements(100), Csrf::token(), $flash));
+        $flashType = $flashData !== null ? $flashData['type'] : 'success';
+        return Response::html(StreamingViews::admin($this->repo->listVideos(null), $this->repo->listEntitlements(100), Csrf::token(), $flash, $user, $flashType));
     }
 
     private function handleAdminSaveVideo(Request $request): Response

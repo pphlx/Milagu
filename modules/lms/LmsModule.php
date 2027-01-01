@@ -258,7 +258,8 @@ final class LmsModule implements ModuleInterface
         }
         $flashData = Flash::consume();
         $flash = $flashData !== null ? $flashData['message'] : '';
-        return Response::html(LmsViews::admin($this->repo->listCourses(null), $this->repo->listEnrollments(100), Csrf::token(), $flash));
+        $flashType = $flashData !== null ? $flashData['type'] : 'success';
+        return Response::html(LmsViews::admin($this->repo->listCourses(null), $this->repo->listEnrollments(100), Csrf::token(), $flash, $user, $flashType));
     }
 
     private function handleAdminSaveCourse(Request $request): Response

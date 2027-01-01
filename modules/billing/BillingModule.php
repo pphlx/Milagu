@@ -178,12 +178,15 @@ final class BillingModule implements ModuleInterface
         }
         $flashData = Flash::consume();
         $flash = $flashData !== null ? $flashData['message'] : '';
+        $flashType = $flashData !== null ? $flashData['type'] : 'success';
         return Response::html(BillingViews::admin(
             $this->repo->listPlans(false),
             $this->repo->listInvoices(100),
             $this->repo->listTickets(100),
             Csrf::token(),
             $flash,
+            $user,
+            $flashType,
         ));
     }
 

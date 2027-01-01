@@ -205,11 +205,14 @@ final class CommerceModule implements ModuleInterface
         }
         $flashData = Flash::consume();
         $flash = $flashData !== null ? $flashData['message'] : '';
+        $flashType = $flashData !== null ? $flashData['type'] : 'success';
         return Response::html(CommerceViews::admin(
             $this->repo->listProducts(null),
             $this->repo->listOrders(50),
             Csrf::token(),
             $flash,
+            $user,
+            $flashType,
         ));
     }
 

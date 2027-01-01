@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Milagu\Modules\Lms;
 
+use Milagu\Core\Module\AdminShell;
+
 /**
  * Presentation helpers for LMS public pages & native Admin LMS console.
  * Strict CSP: zero inline JS or event handlers.
@@ -150,61 +152,61 @@ final class LmsViews
     }
 
     /**
+     * Native Admin LMS screen wrapped in shared AdminShell (zero inline JS / event handlers).
+     *
      * @param list<array<string, mixed>> $courses
      * @param list<array<string, mixed>> $enrollments
+     * @param array<string, mixed>|null $user
      */
-    public static function admin(array $courses, array $enrollments, string $csrf, string $flash = ''): string
+    public static function admin(array $courses, array $enrollments, string $csrf, string $flash = '', ?array $user = null, string $flashType = 'success'): string
     {
-        $out = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Courses (LMS) · Milagu Admin</title>'
-            . '<link rel="stylesheet" href="/admin-assets/admin.css"></head><body style="margin:0;background:#f8fafc;color:#0f172a;font-family:ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif">'
-            . '<div style="max-width:1120px;margin:0 auto;padding:28px 24px">'
-            . '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px">'
-            . '<div><h1 style="margin:0;font-size:24px">LMS &amp; Courses</h1><p style="margin:4px 0 0;color:#64748b;font-size:14px">Isolated <code>lms_*</code> module · auto-enrolls on <code>commerce.order.paid</code> &amp; <code>billing.invoice.paid</code></p></div>'
-            . '<div style="display:flex;gap:10px"><a href="/courses" target="_blank" rel="noopener" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;text-decoration:none;color:#0f172a;font-size:13.5px;font-weight:600">View Courses &nearr;</a>'
-            . '<a href="/admin" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;text-decoration:none;color:#0f172a;font-size:13.5px;font-weight:600">&larr; Dashboard</a></div></div>';
+        $body = '<div class="mlg-page-head">'
+            . '<div><h1 class="mlg-page-title">LMS &amp; Courses</h1><p class="mlg-page-desc">Isolated <code class="inline">lms_*</code> module &middot; auto-enrolls on <code class="inline">commerce.order.paid</code> &amp; <code class="inline">billing.invoice.paid</code></p></div>'
+            . '<div class="mlg-head-actions"><a class="mlg-btn mlg-btn-secondary" href="/courses" target="_blank" rel="noopener">View Courses &nearr;</a></div></div>';
 
-        if ($flash !== '') {
-            $out .= '<div style="padding:12px 16px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;margin-bottom:20px;font-size:14px">' . self::e($flash) . '</div>';
-        }
-
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:22px">'
-            . '<h2 style="margin:0 0 14px;font-size:16px">Create / Update Course</h2>'
-            . '<form method="post" action="/admin/lms/courses/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">'
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Create / Update Course</h2></div>'
+            . '<form method="post" action="/admin/lms/courses/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-            . '<input name="title" placeholder="Course title" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="slug" placeholder="course-slug" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<select name="access_mode" style="height:36px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px"><option value="free">Free</option><option value="paid">Paid</option></select>'
-            . '<input name="price" placeholder="Price (e.g. 49.00)" value="0" style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="summary" placeholder="Short summary" style="grid-column:1/-1;height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<button type="submit" style="height:38px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:600;cursor:pointer">Save Course</button>'
+            . '<input class="mlg-input" name="title" placeholder="Course title" required>'
+            . '<input class="mlg-input" name="slug" placeholder="course-slug" required>'
+            . '<select class="mlg-select" name="access_mode"><option value="free">Free</option><option value="paid">Paid</option></select>'
+            . '<input class="mlg-input" name="price" placeholder="Price (e.g. 49.00)" value="0">'
+            . '<input class="mlg-input" name="summary" placeholder="Short summary" style="grid-column:1/-1">'
+            . '<div><button class="mlg-btn mlg-btn-primary" type="submit">Save Course</button></div>'
             . '</form></div>';
 
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:22px">'
-            . '<h2 style="margin:0 0 14px;font-size:16px">Add / Update Lesson</h2>'
-            . '<form method="post" action="/admin/lms/lessons/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px">'
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Add / Update Lesson</h2></div>'
+            . '<form method="post" action="/admin/lms/lessons/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-            . '<select name="course_slug" required style="height:36px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px">';
+            . '<select class="mlg-select" name="course_slug" required>';
         foreach ($courses as $c) {
-            $out .= '<option value="' . self::e($c['slug']) . '">' . self::e($c['title']) . '</option>';
+            $body .= '<option value="' . self::e($c['slug']) . '">' . self::e($c['title']) . '</option>';
         }
-        $out .= '</select>'
-            . '<input name="title" placeholder="Lesson title" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="slug" placeholder="lesson-slug" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="sort_order" type="number" value="1" style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<textarea name="body_md" rows="3" placeholder="Lesson content (Markdown)" style="grid-column:1/-1;padding:10px;border:1px solid #cbd5e1;border-radius:8px"></textarea>'
-            . '<button type="submit" style="height:38px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:600;cursor:pointer">Save Lesson</button>'
+        $body .= '</select>'
+            . '<input class="mlg-input" name="title" placeholder="Lesson title" required>'
+            . '<input class="mlg-input" name="slug" placeholder="lesson-slug" required>'
+            . '<input class="mlg-input" name="sort_order" type="number" value="1">'
+            . '<textarea class="mlg-textarea" name="body_md" rows="3" placeholder="Lesson content (Markdown)" style="grid-column:1/-1"></textarea>'
+            . '<div><button class="mlg-btn mlg-btn-primary" type="submit">Save Lesson</button></div>'
             . '</form></div>';
 
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px">'
-            . '<h2 style="margin:0 0 12px;font-size:16px">Enrollments (' . count($enrollments) . ')</h2>'
-            . '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="border-bottom:1px solid #e2e8f0;text-align:left"><th>Course</th><th>Learner</th><th>Source</th><th>Certificate</th></tr></thead><tbody>';
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Enrollments (' . count($enrollments) . ')</h2></div>'
+            . '<div class="mlg-table-wrap"><table class="mlg-table"><thead><tr><th>Course</th><th>Learner</th><th>Source</th><th>Certificate</th></tr></thead><tbody>';
+        if ($enrollments === []) {
+            $body .= '<tr><td colspan="4" class="mlg-empty">No enrollments yet.</td></tr>';
+        }
         foreach ($enrollments as $en) {
             $cert = (string) ($en['certificate_code'] ?? '');
-            $out .= '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:10px 0">' . self::e($en['course_title']) . '</td>'
+            $body .= '<tr><td class="mlg-table-primary">' . self::e($en['course_title']) . '</td>'
                 . '<td>' . self::e($en['learner_email']) . '</td>'
-                . '<td><code>' . self::e($en['source']) . '</code></td>'
-                . '<td>' . ($cert !== '' ? '<a href="/courses/certificate/' . self::e($cert) . '"><code>' . self::e($cert) . '</code></a>' : '—') . '</td></tr>';
+                . '<td><code class="inline">' . self::e($en['source']) . '</code></td>'
+                . '<td>' . ($cert !== '' ? '<a href="/courses/certificate/' . self::e($cert) . '"><code class="inline">' . self::e($cert) . '</code></a>' : '&mdash;') . '</td></tr>';
         }
-        return $out . '</tbody></table></div></div></body></html>';
+        $body .= '</tbody></table></div></div>';
+
+        return AdminShell::render('Courses (LMS)', 'lms', $body, $csrf, $flash, $user, $flashType);
     }
 }

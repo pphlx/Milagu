@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Milagu\Modules\Commerce;
 
+use Milagu\Core\Module\AdminShell;
+
 /**
  * Presentation helpers for public Commerce pages (wrapped inside active theme layout)
  * and the Admin Commerce management view. Strict CSP: zero inline JS or event handlers.
@@ -137,71 +139,71 @@ final class CommerceViews
     }
 
     /**
-     * Native Admin Commerce screen (zero inline JS / event handlers).
+     * Native Admin Commerce screen wrapped in shared AdminShell (zero inline JS / event handlers).
      *
      * @param list<array<string, mixed>> $products
      * @param list<array<string, mixed>> $orders
+     * @param array<string, mixed>|null $user
      */
-    public static function admin(array $products, array $orders, string $csrf, string $flash = ''): string
+    public static function admin(array $products, array $orders, string $csrf, string $flash = '', ?array $user = null, string $flashType = 'success'): string
     {
-        $out = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Commerce · Milagu Admin</title>'
-            . '<link rel="stylesheet" href="/admin-assets/admin.css"></head><body style="margin:0;background:#f8fafc;color:#0f172a;font-family:ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif">'
-            . '<div style="max-width:1120px;margin:0 auto;padding:28px 24px">'
-            . '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px">'
-            . '<div><h1 style="margin:0;font-size:24px">Commerce &amp; Shop</h1><p style="margin:4px 0 0;color:#64748b;font-size:14px">Isolated <code>commerce_*</code> module · zero cross-module SQL</p></div>'
-            . '<div style="display:flex;gap:10px"><a href="/shop" target="_blank" rel="noopener" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;text-decoration:none;color:#0f172a;font-size:13.5px;font-weight:600">View Shop &nearr;</a>'
-            . '<a href="/admin" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;text-decoration:none;color:#0f172a;font-size:13.5px;font-weight:600">&larr; Dashboard</a></div></div>';
+        $body = '<div class="mlg-page-head">'
+            . '<div><h1 class="mlg-page-title">Commerce &amp; Shop</h1><p class="mlg-page-desc">Isolated <code class="inline">commerce_*</code> module &middot; zero cross-module SQL</p></div>'
+            . '<div class="mlg-head-actions"><a class="mlg-btn mlg-btn-secondary" href="/shop" target="_blank" rel="noopener">View Shop &nearr;</a></div></div>';
 
-        if ($flash !== '') {
-            $out .= '<div style="padding:12px 16px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;margin-bottom:20px;font-size:14px">' . self::e($flash) . '</div>';
-        }
-
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:22px">'
-            . '<h2 style="margin:0 0 14px;font-size:16px">Add / Update Product</h2>'
-            . '<form method="post" action="/admin/commerce/products/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">'
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Add / Update Product</h2></div>'
+            . '<form method="post" action="/admin/commerce/products/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-            . '<input name="title" placeholder="Product title" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="slug" placeholder="product-slug" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="price" placeholder="Price (e.g. 29.00)" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="currency" value="USD" maxlength="3" style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="stock_qty" type="number" min="0" value="10" style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<select name="product_type" style="height:36px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px"><option value="digital">Digital</option><option value="physical">Physical</option></select>'
-            . '<input name="summary" placeholder="Short summary" style="grid-column:1/-1;height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<button type="submit" style="height:38px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:600;cursor:pointer">Save Product</button>'
+            . '<input class="mlg-input" name="title" placeholder="Product title" required>'
+            . '<input class="mlg-input" name="slug" placeholder="product-slug" required>'
+            . '<input class="mlg-input" name="price" placeholder="Price (e.g. 29.00)" required>'
+            . '<input class="mlg-input" name="currency" value="USD" maxlength="3">'
+            . '<input class="mlg-input" name="stock_qty" type="number" min="0" value="10">'
+            . '<select class="mlg-select" name="product_type"><option value="digital">Digital</option><option value="physical">Physical</option></select>'
+            . '<input class="mlg-input" name="summary" placeholder="Short summary" style="grid-column:1/-1">'
+            . '<div><button class="mlg-btn mlg-btn-primary" type="submit">Save Product</button></div>'
             . '</form></div>';
 
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:22px">'
-            . '<h2 style="margin:0 0 12px;font-size:16px">Products (' . count($products) . ')</h2>'
-            . '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="border-bottom:1px solid #e2e8f0;text-align:left"><th>Title</th><th>Slug</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr></thead><tbody>';
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Products (' . count($products) . ')</h2></div>'
+            . '<div class="mlg-table-wrap"><table class="mlg-table"><thead><tr><th>Title</th><th>Slug</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr></thead><tbody>';
+        if ($products === []) {
+            $body .= '<tr><td colspan="6" class="mlg-empty">No products yet. Add your first product above.</td></tr>';
+        }
         foreach ($products as $p) {
-            $out .= '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:10px 0">' . self::e($p['title']) . '</td>'
-                . '<td><code>' . self::e($p['slug']) . '</code></td>'
+            $body .= '<tr><td class="mlg-table-primary">' . self::e($p['title']) . '</td>'
+                . '<td><code class="inline">' . self::e($p['slug']) . '</code></td>'
                 . '<td>' . self::e(CommerceRepository::formatMoney((int) $p['price_cents'], (string) $p['currency'])) . '</td>'
                 . '<td>' . (int) $p['stock_qty'] . '</td>'
-                . '<td>' . self::e($p['status']) . '</td>'
-                . '<td style="text-align:right"><form method="post" action="/admin/commerce/products/delete"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="id" value="' . (int) $p['id'] . '"><button type="submit" style="border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;padding:4px 10px;cursor:pointer">Delete</button></form></td></tr>';
+                . '<td><span class="mlg-badge slate">' . self::e($p['status']) . '</span></td>'
+                . '<td style="text-align:right"><form method="post" action="/admin/commerce/products/delete"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="id" value="' . (int) $p['id'] . '"><button class="mlg-btn mlg-btn-danger mlg-btn-sm" type="submit">Delete</button></form></td></tr>';
         }
-        $out .= '</tbody></table></div>';
+        $body .= '</tbody></table></div></div>';
 
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px">'
-            . '<h2 style="margin:0 0 12px;font-size:16px">Recent Orders (' . count($orders) . ')</h2>'
-            . '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="border-bottom:1px solid #e2e8f0;text-align:left"><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Action</th></tr></thead><tbody>';
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Recent Orders (' . count($orders) . ')</h2></div>'
+            . '<div class="mlg-table-wrap"><table class="mlg-table"><thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th><th>Action</th></tr></thead><tbody>';
+        if ($orders === []) {
+            $body .= '<tr><td colspan="5" class="mlg-empty">No orders yet.</td></tr>';
+        }
         foreach ($orders as $o) {
-            $out .= '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:10px 0"><code>' . self::e($o['order_number']) . '</code></td>'
-                . '<td>' . self::e($o['customer_name']) . ' · ' . self::e($o['customer_email']) . '</td>'
-                . '<td><strong>' . self::e(CommerceRepository::formatMoney((int) $o['total_cents'], (string) $o['currency'])) . '</strong></td>'
-                . '<td>' . self::e($o['status']) . '</td>'
-                . '<td><form method="post" action="/admin/commerce/orders/status" style="display:flex;gap:6px">'
+            $body .= '<tr><td><code class="inline">' . self::e($o['order_number']) . '</code></td>'
+                . '<td>' . self::e($o['customer_name']) . ' &middot; ' . self::e($o['customer_email']) . '</td>'
+                . '<td class="mlg-table-primary">' . self::e(CommerceRepository::formatMoney((int) $o['total_cents'], (string) $o['currency'])) . '</td>'
+                . '<td><span class="mlg-badge slate">' . self::e($o['status']) . '</span></td>'
+                . '<td><form method="post" action="/admin/commerce/orders/status" class="mlg-row-actions">'
                 . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
                 . '<input type="hidden" name="order_number" value="' . self::e($o['order_number']) . '">'
-                . '<select name="status" style="height:30px;border:1px solid #cbd5e1;border-radius:6px">';
+                . '<select class="mlg-select" name="status" style="width:auto;padding:4px 8px;font-size:12px">';
             foreach (CommerceRepository::ORDER_STATUSES as $st) {
                 $sel = ($o['status'] ?? '') === $st ? ' selected' : '';
-                $out .= '<option value="' . self::e($st) . '"' . $sel . '>' . self::e($st) . '</option>';
+                $body .= '<option value="' . self::e($st) . '"' . $sel . '>' . self::e($st) . '</option>';
             }
-            $out .= '</select><button type="submit" style="height:30px;padding:0 10px;border:0;border-radius:6px;background:#0f172a;color:#fff;font-size:12px;cursor:pointer">Update</button></form></td></tr>';
+            $body .= '</select><button class="mlg-btn mlg-btn-primary mlg-btn-sm" type="submit">Update</button></form></td></tr>';
         }
-        $out .= '</tbody></table></div></div></body></html>';
-        return $out;
+        $body .= '</tbody></table></div></div>';
+
+        return AdminShell::render('Commerce & Shop', 'commerce', $body, $csrf, $flash, $user, $flashType);
     }
 }

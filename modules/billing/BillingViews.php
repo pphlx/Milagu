@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Milagu\Modules\Billing;
 
+use Milagu\Core\Module\AdminShell;
+
 /**
  * Presentation helpers for public Billing portal & native Admin Billing console.
  * Strict CSP: zero inline JS or event handlers.
@@ -75,63 +77,67 @@ final class BillingViews
     }
 
     /**
+     * Native Admin Billing screen wrapped in shared AdminShell (zero inline JS / event handlers).
+     *
      * @param list<array<string, mixed>> $plans
      * @param list<array<string, mixed>> $invoices
      * @param list<array<string, mixed>> $tickets
+     * @param array<string, mixed>|null $user
      */
-    public static function admin(array $plans, array $invoices, array $tickets, string $csrf, string $flash = ''): string
+    public static function admin(array $plans, array $invoices, array $tickets, string $csrf, string $flash = '', ?array $user = null, string $flashType = 'success'): string
     {
-        $out = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Billing · Milagu Admin</title>'
-            . '<link rel="stylesheet" href="/admin-assets/admin.css"></head><body style="margin:0;background:#f8fafc;color:#0f172a;font-family:ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif">'
-            . '<div style="max-width:1120px;margin:0 auto;padding:28px 24px">'
-            . '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px">'
-            . '<div><h1 style="margin:0;font-size:24px">Billing &amp; Client Portal</h1><p style="margin:4px 0 0;color:#64748b;font-size:14px">Isolated <code>billing_*</code> module · optional <code>DB_BILLING_DSN</code> split · emits <code>billing.invoice.paid</code></p></div>'
-            . '<div style="display:flex;gap:10px"><a href="/billing" target="_blank" rel="noopener" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;text-decoration:none;color:#0f172a;font-size:13.5px;font-weight:600">View Portal &nearr;</a>'
-            . '<a href="/admin" style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;text-decoration:none;color:#0f172a;font-size:13.5px;font-weight:600">&larr; Dashboard</a></div></div>';
+        $body = '<div class="mlg-page-head">'
+            . '<div><h1 class="mlg-page-title">Billing &amp; Client Portal</h1><p class="mlg-page-desc">Isolated <code class="inline">billing_*</code> module &middot; optional <code class="inline">DB_BILLING_DSN</code> split &middot; emits <code class="inline">billing.invoice.paid</code></p></div>'
+            . '<div class="mlg-head-actions"><a class="mlg-btn mlg-btn-secondary" href="/billing" target="_blank" rel="noopener">View Portal &nearr;</a></div></div>';
 
-        if ($flash !== '') {
-            $out .= '<div style="padding:12px 16px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;margin-bottom:20px;font-size:14px">' . self::e($flash) . '</div>';
-        }
-
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:22px">'
-            . '<h2 style="margin:0 0 14px;font-size:16px">Create / Update Plan</h2>'
-            . '<form method="post" action="/admin/billing/plans/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px">'
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Create / Update Plan</h2></div>'
+            . '<form method="post" action="/admin/billing/plans/save" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-            . '<input name="name" placeholder="Plan name" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="slug" placeholder="plan-slug" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="price" placeholder="Price (e.g. 29.00)" required style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<select name="billing_cycle" style="height:36px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px"><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="one_time">One-time</option></select>'
-            . '<input name="course_slug" placeholder="LMS course slug (optional)" style="height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<input name="description" placeholder="Short description" style="grid-column:1/-1;height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px">'
-            . '<button type="submit" style="height:38px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:600;cursor:pointer">Save Plan</button>'
+            . '<input class="mlg-input" name="name" placeholder="Plan name" required>'
+            . '<input class="mlg-input" name="slug" placeholder="plan-slug" required>'
+            . '<input class="mlg-input" name="price" placeholder="Price (e.g. 29.00)" required>'
+            . '<select class="mlg-select" name="billing_cycle"><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="one_time">One-time</option></select>'
+            . '<input class="mlg-input" name="course_slug" placeholder="LMS course slug (optional)">'
+            . '<input class="mlg-input" name="description" placeholder="Short description" style="grid-column:1/-1">'
+            . '<div><button class="mlg-btn mlg-btn-primary" type="submit">Save Plan</button></div>'
             . '</form></div>';
 
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:22px">'
-            . '<h2 style="margin:0 0 12px;font-size:16px">Invoices (' . count($invoices) . ')</h2>'
-            . '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="border-bottom:1px solid #e2e8f0;text-align:left"><th>Invoice</th><th>Client</th><th>Item</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>';
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Invoices (' . count($invoices) . ')</h2></div>'
+            . '<div class="mlg-table-wrap"><table class="mlg-table"><thead><tr><th>Invoice</th><th>Client</th><th>Item</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>';
+        if ($invoices === []) {
+            $body .= '<tr><td colspan="6" class="mlg-empty">No invoices yet.</td></tr>';
+        }
         foreach ($invoices as $inv) {
-            $out .= '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:10px 0"><code>' . self::e($inv['invoice_number']) . '</code></td>'
+            $badge = ($inv['status'] ?? '') === 'paid' ? 'emerald' : 'amber';
+            $body .= '<tr><td><code class="inline">' . self::e($inv['invoice_number']) . '</code></td>'
                 . '<td>' . self::e($inv['client_email']) . '</td>'
                 . '<td>' . self::e($inv['label']) . '</td>'
-                . '<td><strong>' . self::e(BillingRepository::formatMoney((int) $inv['amount_cents'], (string) $inv['currency'])) . '</strong></td>'
-                . '<td>' . self::e($inv['status']) . '</td>'
+                . '<td class="mlg-table-primary">' . self::e(BillingRepository::formatMoney((int) $inv['amount_cents'], (string) $inv['currency'])) . '</td>'
+                . '<td><span class="mlg-badge ' . $badge . '">' . self::e($inv['status']) . '</span></td>'
                 . '<td style="text-align:right">';
             if (($inv['status'] ?? '') !== 'paid') {
-                $out .= '<form method="post" action="/admin/billing/invoices/mark-paid"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="invoice_number" value="' . self::e($inv['invoice_number']) . '"><button type="submit" style="height:30px;padding:0 10px;border:0;border-radius:6px;background:#047857;color:#fff;font-size:12px;font-weight:600;cursor:pointer">Mark Paid</button></form>';
+                $body .= '<form method="post" action="/admin/billing/invoices/mark-paid"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="invoice_number" value="' . self::e($inv['invoice_number']) . '"><button class="mlg-btn mlg-btn-primary mlg-btn-sm" type="submit">Mark Paid</button></form>';
             }
-            $out .= '</td></tr>';
+            $body .= '</td></tr>';
         }
-        $out .= '</tbody></table></div>';
+        $body .= '</tbody></table></div></div>';
 
-        $out .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px">'
-            . '<h2 style="margin:0 0 12px;font-size:16px">Support Tickets (' . count($tickets) . ')</h2>'
-            . '<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="border-bottom:1px solid #e2e8f0;text-align:left"><th>Ticket</th><th>Client</th><th>Subject</th><th>Status</th></tr></thead><tbody>';
-        foreach ($tickets as $t) {
-            $out .= '<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:10px 0"><code>' . self::e($t['ticket_number']) . '</code></td>'
-                . '<td>' . self::e($t['client_email']) . '</td>'
-                . '<td>' . self::e($t['subject']) . '</td>'
-                . '<td>' . self::e($t['status']) . '</td></tr>';
+        $body .= '<div class="mlg-card">'
+            . '<div class="mlg-card-head"><h2 class="mlg-card-title">Support Tickets (' . count($tickets) . ')</h2></div>'
+            . '<div class="mlg-table-wrap"><table class="mlg-table"><thead><tr><th>Ticket</th><th>Client</th><th>Subject</th><th>Status</th></tr></thead><tbody>';
+        if ($tickets === []) {
+            $body .= '<tr><td colspan="4" class="mlg-empty">No support tickets yet.</td></tr>';
         }
-        return $out . '</tbody></table></div></div></body></html>';
+        foreach ($tickets as $t) {
+            $body .= '<tr><td><code class="inline">' . self::e($t['ticket_number']) . '</code></td>'
+                . '<td>' . self::e($t['client_email']) . '</td>'
+                . '<td class="mlg-table-primary">' . self::e($t['subject']) . '</td>'
+                . '<td><span class="mlg-badge slate">' . self::e($t['status']) . '</span></td></tr>';
+        }
+        $body .= '</tbody></table></div></div>';
+
+        return AdminShell::render('Billing', 'billing', $body, $csrf, $flash, $user, $flashType);
     }
 }

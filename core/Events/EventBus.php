@@ -127,6 +127,63 @@ final class EventBus
         );
     }
 
+    /**
+     * Retries failed outbox events up to $maxAttempts (safe to run from tools/cron.php).
+     *
+     * @return array{retried: int, succeeded: int, failed: int}
+     */
+    public function retryFailed(int $maxAttempts = 5, int $limit = 50): array
+    {
+        $this->ensureTable();
+        $maxAttempts = max(1, min(20, $maxAttempts));
+        $limit = max(1, min(200, $limit));
+        $rows = $this->db->fetchAll(
+            "SELECT event_key, event_name, version, payload_json, attempts
+             FROM milagu_events
+             WHERE status = 'failed' AND attempts < ?
+             ORDER BY id ASC LIMIT {$limit}",
+            [$maxAttempts]
+        );
+        $retried = 0;
+        $succeeded = 0;
+        $failed = 0;
+        foreach ($rows as $row) {
+            $retried++;
+            $key = (string) $row['event_key'];
+            $name = (string) $row['event_name'];
+            $payload = json_decode((string) $row['payload_json'], true);
+            $envelope = [
+                'eventKey' => $key,
+                'name' => $name,
+                'version' => (int) $row['version'],
+                'payload' => is_array($payload) ? $payload : [],
+                'occurredAt' => gmdate('c'),
+                'retry' => true,
+            ];
+            $errors = [];
+            foreach ($this->listeners[$name] ?? [] as $listener) {
+                try {
+                    ($listener['handler'])($envelope);
+                } catch (Throwable $e) {
+                    $errors[] = $listener['id'] . ': ' . $e->getMessage();
+                }
+            }
+            $attempts = ((int) $row['attempts']) + 1;
+            $status = $errors === [] ? 'processed' : 'failed';
+            $lastError = $errors === [] ? '' : substr(implode('; ', $errors), 0, 1000);
+            $this->db->execute(
+                'UPDATE milagu_events SET status = ?, attempts = ?, processed_at = ?, last_error = ? WHERE event_key = ?',
+                [$status, $attempts, gmdate('c'), $lastError, $key]
+            );
+            if ($errors === []) {
+                $succeeded++;
+            } else {
+                $failed++;
+            }
+        }
+        return ['retried' => $retried, 'succeeded' => $succeeded, 'failed' => $failed];
+    }
+
     /** @return list<string> */
     public function registeredEvents(): array
     {

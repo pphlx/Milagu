@@ -1432,7 +1432,121 @@ $modLoader->bootModules($modCtx2, false, ['commerce', 'lms', 'billing', 'streami
 foreach (['/admin/commerce', '/admin/lms', '/admin/billing', '/admin/streaming', '/shop', '/courses', '/billing', '/watch'] as $path) {
     $res = $modRouter->dispatch(new \Milagu\Core\Http\Request('GET', $path, [], [], '', [], '127.0.0.1'));
     assertTrue($res !== null && $res->status === 200, "Route {$path} dispatches cleanly with HTTP 200");
+    if (str_starts_with($path, '/admin/')) {
+        assertTrue(str_contains($res->body, 'mlg-sidebar') && str_contains($res->body, '/admin-assets/theme-init.js'), "Route {$path} renders inside shared AdminShell");
+    }
 }
 $_SESSION = $savedSession;
+
+// 34. Builder Primitives: MemberAuth, Scheduler, EventBus::retryFailed(), AdminShell & make-module.php
+$memSaved = $_SESSION ?? [];
+$_SESSION = [];
+$memDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$memMailLog = $tmpDir . '/member_mail.log';
+$memMail = new \Milagu\Core\Mail\MailRouter('log', 'noreply@milagu.org', 'Milagu', $audit);
+$memMail->registerDriver(new \Milagu\Core\Mail\Drivers\LogMailDriver($memMailLog));
+$members = new \Milagu\Core\Auth\MemberAuth($memDb, $audit, $memMail);
+$memAuth = new \Milagu\Core\Auth\Auth($memDb, $audit);
+
+$reg1 = $members->register('student@example.com', 'Sup3rSecret!', 'Ada Student');
+assertTrue($reg1['ok'] && isset($reg1['id']), 'MemberAuth registers new end-user account');
+assertTrue(!$members->register('student@example.com', 'AnotherPass1!', 'Dup')['ok'], 'MemberAuth rejects duplicate email');
+assertTrue(!$members->register('bad-email', 'Sup3rSecret!', 'Bad')['ok'], 'MemberAuth rejects invalid email');
+assertTrue(!$members->register('short@example.com', '1234', 'Short')['ok'], 'MemberAuth rejects short password');
+assertTrue($members->attemptLogin('student@example.com', 'wrongpass') === null, 'MemberAuth rejects wrong password');
+$loggedMem = $members->attemptLogin('student@example.com', 'Sup3rSecret!');
+assertTrue($loggedMem !== null && $members->currentMember() !== null, 'MemberAuth logs in and exposes currentMember()');
+assertTrue(!isset($loggedMem['password_hash']), 'MemberAuth strips password_hash from returned member');
+assertTrue($memAuth->currentUser() === null, 'MemberAuth session never grants staff Auth::currentUser() access');
+
+$resetTok = $members->requestPasswordReset('student@example.com', 'https://milagu.org');
+$logContent = is_file($memMailLog) ? (string) file_get_contents($memMailLog) : '';
+assertTrue(
+    $resetTok !== null
+    && str_contains($logContent, 'student@example.com')
+    && str_contains($logContent, 'Reset your password')
+    && !str_contains($logContent, (string) $resetTok),
+    'MemberAuth sends password reset email via MailRouter without leaking raw token to log'
+);
+$capturedResetHtml = '';
+$capMail = new \Milagu\Core\Mail\MailRouter('cap', 'noreply@milagu.org', 'Milagu', $audit);
+$capMail->registerDriver(new class($capturedResetHtml) implements \Milagu\Core\Mail\MailDriverInterface {
+    public function __construct(private string &$out) {}
+    public function id(): string { return 'cap'; }
+    public function isConfigured(): bool { return true; }
+    public function send(\Milagu\Core\Mail\MailMessage $message): array {
+        $this->out = $message->html;
+        return ['ok' => true, 'provider' => 'cap', 'messageId' => 'c1', 'error' => ''];
+    }
+});
+$capMembers = new \Milagu\Core\Auth\MemberAuth($memDb, $audit, $capMail);
+$resetTok2 = $capMembers->requestPasswordReset('student@example.com', 'https://milagu.org');
+assertTrue($resetTok2 !== null && str_contains($capturedResetHtml, 'https://milagu.org/account/reset?token=' . $resetTok2), 'MemberAuth email payload contains valid signed reset URL');
+$storedHash = $memDb->fetchOne('SELECT token_hash FROM core_password_resets WHERE token_hash = ?', [hash('sha256', (string) $resetTok)]);
+$rawMatch = $memDb->fetchOne('SELECT id FROM core_password_resets WHERE token_hash = ?', [(string) $resetTok]);
+assertTrue($storedHash !== null && $rawMatch === null, 'MemberAuth stores only SHA-256 hash of reset token');
+assertTrue($members->confirmPasswordReset((string) $resetTok, 'NewSecret99!'), 'MemberAuth accepts valid single-use reset token');
+assertTrue(!$members->confirmPasswordReset((string) $resetTok, 'AnotherNew99!'), 'MemberAuth rejects reused reset token');
+assertTrue($members->attemptLogin('student@example.com', 'NewSecret99!') !== null, 'MemberAuth login succeeds with updated password');
+$members->logout();
+assertTrue($members->currentMember() === null, 'MemberAuth logout clears member session');
+$_SESSION = $memSaved;
+
+// 34b. Scheduler cadence + single-run lock behavior
+$schedState = $tmpDir . '/cron_state.json';
+$sched = new \Milagu\Core\Events\Scheduler($schedState);
+$jobHits = 0;
+$sched->register('digest', static function () use (&$jobHits): void {
+    $jobHits++;
+}, 'hourly');
+$rRun1 = $sched->runDue(1000);
+$rRun2 = $sched->runDue(1500); // within 3600s -> skip
+$rRun3 = $sched->runDue(4700); // past 3600s -> run again
+$rRun4 = $sched->runDue(4705, true); // force -> run
+assertTrue($jobHits === 3 && $rRun1['digest']['ran'] && !$rRun2['digest']['ran'] && $rRun3['digest']['ran'] && $rRun4['digest']['ran'], 'Scheduler respects cadence windows and force flag');
+assertTrue($sched->registeredJobs() === ['digest'], 'Scheduler lists registered jobs');
+
+// 34c. EventBus::retryFailed() retries failed outbox events until processed
+$retryDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$retryBus = new \Milagu\Core\Events\EventBus($retryDb);
+$failFirst = true;
+$retryBus->subscribe('test.retry.event', static function () use (&$failFirst): void {
+    if ($failFirst) {
+        $failFirst = false;
+        throw new \RuntimeException('transient outage');
+    }
+}, 'listener:flaky');
+$emFail = $retryBus->emit('test.retry.event', ['x' => 1], 'retry-key-1');
+assertTrue(!$emFail['ok'] && count($emFail['errors']) === 1, 'EventBus records initial listener failure as failed');
+$retryRes = $retryBus->retryFailed(5, 10);
+$afterRow = $retryDb->fetchOne('SELECT status, attempts, last_error FROM milagu_events WHERE event_key = ?', ['retry-key-1']);
+assertTrue($retryRes['retried'] === 1 && $retryRes['succeeded'] === 1 && $retryRes['failed'] === 0, 'EventBus::retryFailed reports retried/succeeded counts');
+assertTrue(($afterRow['status'] ?? '') === 'processed' && (int) ($afterRow['attempts'] ?? 0) === 2 && ($afterRow['last_error'] ?? '') === '', 'EventBus::retryFailed marks event processed after successful retry');
+
+// 34d. AdminShell strict CSP, escaping, dark mode asset & CSS variable parity
+$shellHtml = \Milagu\Core\Module\AdminShell::render(
+    'Custom App',
+    'commerce',
+    '<div class="mlg-card"><p>Body</p></div>',
+    'csrf-tok',
+    '<script>xss</script>',
+    ['name' => 'Ada', 'email' => 'ada@milagu.org'],
+    'success',
+);
+assertTrue(
+    str_contains($shellHtml, '/admin-assets/theme-init.js')
+    && str_contains($shellHtml, '/admin-assets/admin.css')
+    && str_contains($shellHtml, '/admin/commerce')
+    && str_contains($shellHtml, '/admin/lms')
+    && str_contains($shellHtml, '/admin/billing')
+    && str_contains($shellHtml, '/admin/streaming')
+    && str_contains($shellHtml, 'var(--primary)')
+    && !str_contains($shellHtml, 'var(--mlg-ink)')
+    && !str_contains($shellHtml, '<script>xss</script>')
+    && str_contains($shellHtml, '&lt;script&gt;xss&lt;/script&gt;')
+    && !preg_match('/<script(?![^>]*\bsrc=)/i', $shellHtml)
+    && !preg_match('/\bon[a-z]+\s*=/i', $shellHtml),
+    'AdminShell renders shared sidebar, valid CSS vars, escaped flash and passes strict CSP'
+);
 
 echo "ALL SMOKE TESTS PASSED\n";
