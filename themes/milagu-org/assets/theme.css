@@ -729,6 +729,13 @@ a {
   padding: 28px 24px 72px;
 }
 
+.mg-app-bleed {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 12px 24px 56px;
+}
+
 /* Article / Docs / Archive */
 .mg-doc-wrap {
   max-width: 820px;

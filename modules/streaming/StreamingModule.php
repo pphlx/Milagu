@@ -126,7 +126,7 @@ final class StreamingModule implements ModuleInterface
         if ($partial) {
             return Response::html(StreamingViews::catalogCards($videos, $q, $filter, $page, 6));
         }
-        return $this->renderThemed('Milagu Stream', StreamingViews::catalog($videos, $q, $filter, $page, 6), 'page', 200, true);
+        return $this->renderThemed('Milagu Stream', StreamingViews::catalog($videos, $q, $filter, $page, 6), 'page', 200, true, true);
     }
 
     private function renderPlayer(string $slug): Response
@@ -241,7 +241,7 @@ final class StreamingModule implements ModuleInterface
         }
     }
 
-    private function renderThemed(string $title, string $html, string $layoutKey, int $status = 200, bool $hideFooter = false): Response
+    private function renderThemed(string $title, string $html, string $layoutKey, int $status = 200, bool $hideFooter = false, bool $fullBleed = false): Response
     {
         $themeSlug = 'milagu-org';
         $manifest = $this->themes->loadManifest($themeSlug);
@@ -272,7 +272,7 @@ final class StreamingModule implements ModuleInterface
                 ],
                 'footer' => [],
             ],
-            page: ['title' => $title, 'html' => $html, 'blocks' => [], 'wide' => true, 'hideFooter' => $hideFooter],
+            page: ['title' => $title, 'html' => $html, 'blocks' => [], 'wide' => true, 'hideFooter' => $hideFooter, 'fullBleed' => $fullBleed],
             items: [],
             user: $this->auth->currentUser(),
             csrf: Csrf::token(),

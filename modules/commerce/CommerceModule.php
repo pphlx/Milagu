@@ -97,7 +97,11 @@ final class CommerceModule implements ModuleInterface
             return $this->renderThemed('Product Not Found', '<p>This product is unavailable.</p><p><a href="/shop">&larr; Back to Shop</a></p>', 'error', 404);
         }
         $bodyHtml = Markdown::render((string) ($product['description_md'] ?? ''));
-        return $this->renderThemed((string) $product['title'], CommerceViews::product($product, $bodyHtml, Csrf::token()), 'product');
+        $related = array_values(array_filter(
+            $this->repo->listProducts('active'),
+            static fn (array $p): bool => ($p['slug'] ?? '') !== $slug
+        ));
+        return $this->renderThemed((string) $product['title'], CommerceViews::product($product, $bodyHtml, Csrf::token(), array_slice($related, 0, 3)), 'product');
     }
 
     private function renderCart(Request $request): Response
@@ -118,6 +122,9 @@ final class CommerceModule implements ModuleInterface
         $variantId = isset($request->body['variant_id']) && $request->body['variant_id'] !== '' ? (int) $request->body['variant_id'] : null;
         try {
             $this->repo->addToCart($this->cartToken(), $slug, $qty, $variantId);
+            if (($request->body['buy_now'] ?? '') === '1') {
+                return Response::redirect('/shop/checkout');
+            }
             Flash::set('success', 'Added to cart.');
         } catch (\Throwable $e) {
             Flash::set('error', $e->getMessage());

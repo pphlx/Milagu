@@ -181,9 +181,10 @@ final class LmsViews
                 . '</form>';
         } elseif (!$enrolled) {
             $price = '$' . number_format(((int) ($course['price_cents'] ?? 0)) / 100, 2);
-            $html .= '<strong style="font-size:24px">' . self::e($price) . '</strong>'
-                . '<p style="font-size:13px;color:#64748b;margin:4px 0 14px">Auto-enrolls via EventBus when paid in Shop or Billing.</p>'
-                . '<a href="/shop" style="display:block;text-align:center;padding:11px 18px;border-radius:9px;background:#c2410c;color:#fff;font-weight:700;text-decoration:none">Unlock in Shop &rarr;</a>';
+            $html .= '<strong style="font-size:26px">' . self::e($price) . '</strong>'
+                . '<p style="font-size:13px;color:#64748b;margin:4px 0 14px">Lifetime access &middot; All lessons &middot; Verified certificate</p>'
+                . '<a href="/courses/' . self::e($slug) . '/checkout" style="display:block;text-align:center;padding:12px 18px;border-radius:9px;background:#c2410c;color:#fff;font-weight:700;text-decoration:none">Buy Course &mdash; ' . self::e($price) . ' &rarr;</a>'
+                . '<p style="font-size:11.5px;color:#64748b;margin:10px 0 0;text-align:center">Instant checkout &middot; Demo payment supported</p>';
         } else {
             $html .= '<strong style="font-size:15px">Your Progress: ' . $pct . '%</strong>'
                 . '<div class="la-progress-track"><div class="la-progress-fill" style="width:' . $pct . '%"></div></div>'
@@ -297,6 +298,52 @@ final class LmsViews
             $html .= '</div>';
         }
         return $html . '</article></div></div>';
+    }
+
+    /**
+     * Dedicated Course Checkout screen (supports instant mock payment so learners can try full enrollment flow).
+     *
+     * @param array<string, mixed> $course
+     */
+    public static function checkout(array $course, string $csrf, string $error = '', string $defaultEmail = ''): string
+    {
+        $slug = (string) ($course['slug'] ?? '');
+        $price = '$' . number_format(((int) ($course['price_cents'] ?? 0)) / 100, 2) . ' ' . (string) ($course['currency'] ?? 'USD');
+        $lessons = is_array($course['lessons'] ?? null) ? $course['lessons'] : [];
+
+        $html = self::styles() . '<div class="la-wrap" style="max-width:980px">';
+        $html .= '<p style="margin:0 0 16px"><a href="/courses/' . self::e($slug) . '" style="color:#475569;font-weight:600;font-size:13.5px">&larr; Back to Course</a></p>';
+        if ($error !== '') {
+            $html .= '<p style="padding:12px 16px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px">' . self::e($error) . '</p>';
+        }
+        $html .= '<div style="display:grid;grid-template-columns:1.2fr 0.9fr;gap:24px;align-items:start">';
+        $html .= '<form method="post" action="/courses/' . self::e($slug) . '/checkout" style="border:1px solid #e2e8f0;border-radius:18px;padding:28px;background:#fff;display:grid;gap:14px">'
+            . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+            . '<div><h1 style="margin:0 0 4px;font-size:24px">Course Checkout</h1><p style="margin:0;color:#64748b;font-size:13.5px">Demo sandbox checkout &mdash; no real card is charged.</p></div>'
+            . '<label style="display:grid;gap:5px;font-size:13px;font-weight:600">Full Name<input name="name" placeholder="Alex Rivera" required style="height:40px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px"></label>'
+            . '<label style="display:grid;gap:5px;font-size:13px;font-weight:600">Email (for enrollment &amp; certificate)<input type="email" name="email" value="' . self::e($defaultEmail) . '" placeholder="you@example.com" required style="height:40px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px"></label>'
+            . '<fieldset style="border:1px solid #e2e8f0;border-radius:12px;padding:14px;display:grid;gap:10px;margin:4px 0">'
+            . '<legend style="font-size:12.5px;font-weight:700;padding:0 6px;color:#475569">Payment Method (Demo)</legend>'
+            . '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="radio" name="method" value="card" checked> Credit / Debit Card (Mock &bull;&bull;&bull;&bull; 4242)</label>'
+            . '<label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="radio" name="method" value="upi"> UPI / Instant Transfer (Mock)</label>'
+            . '</fieldset>'
+            . '<button type="submit" style="height:46px;border:0;border-radius:10px;background:#c2410c;color:#fff;font-weight:800;font-size:15px;cursor:pointer">Complete Payment (' . self::e($price) . ') &rarr;</button>'
+            . '<p style="margin:0;font-size:12px;color:#64748b;text-align:center">&#128274; Unlocks all ' . count($lessons) . ' lessons immediately via EventBus</p>'
+            . '</form>';
+
+        $html .= '<aside style="border:1px solid #e2e8f0;border-radius:18px;overflow:hidden;background:#fff">'
+            . '<div style="position:relative;height:170px;background:' . self::coursePalette($slug) . '">'
+            . '<img src="' . self::e(self::courseImage($slug)) . '" alt="' . self::e($course['title']) . '" style="width:100%;height:100%;object-fit:cover;display:block">'
+            . '</div>'
+            . '<div style="padding:20px">'
+            . '<span style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:#3730a3">Order Summary</span>'
+            . '<h2 style="margin:6px 0 8px;font-size:19px">' . self::e($course['title']) . '</h2>'
+            . '<p style="margin:0 0 16px;font-size:13.5px;color:#475569;line-height:1.5">' . self::e($course['summary'] ?? '') . '</p>'
+            . '<div style="display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid #f1f5f9;font-size:13.5px"><span>Lessons included</span><strong>' . count($lessons) . '</strong></div>'
+            . '<div style="display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid #f1f5f9;font-size:13.5px"><span>Certificate</span><strong>Included</strong></div>'
+            . '<div style="display:flex;justify-content:space-between;padding:12px 0 0;border-top:1px solid #e2e8f0;font-size:18px;font-weight:800"><span>Total</span><span>' . self::e($price) . '</span></div>'
+            . '</div></aside></div></div>';
+        return $html;
     }
 
     /** @param array<string, mixed> $cert */

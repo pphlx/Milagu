@@ -62,6 +62,8 @@ final class LmsModule implements ModuleInterface
         $r->get('/courses', fn (Request $req): Response => $this->renderCatalog($req));
         $r->get('/courses/certificate/{code}', fn (Request $req): Response => $this->renderCertificate((string) ($req->params['code'] ?? '')));
         $r->get('/courses/{slug}', fn (Request $req): Response => $this->renderCourse((string) ($req->params['slug'] ?? '')));
+        $r->get('/courses/{slug}/checkout', fn (Request $req): Response => $this->renderCheckout((string) ($req->params['slug'] ?? '')));
+        $r->post('/courses/{slug}/checkout', fn (Request $req): Response => $this->handleCheckout($req));
         $r->post('/courses/{slug}/enroll', fn (Request $req): Response => $this->handleEnroll($req));
         $r->get('/courses/{slug}/lesson/{lesson}', fn (Request $req): Response => $this->renderLesson((string) ($req->params['slug'] ?? ''), (string) ($req->params['lesson'] ?? '')));
         $r->post('/courses/{slug}/lesson/{lesson}/complete', fn (Request $req): Response => $this->handleCompleteLesson($req));
@@ -150,6 +152,48 @@ final class LmsModule implements ModuleInterface
         $flash = Flash::consume();
         $notice = $flash !== null ? $flash['message'] : '';
         return $this->renderThemed((string) $course['title'], LmsViews::course($course, $descHtml, $en !== null, $completed, Csrf::token(), $notice), 'course');
+    }
+
+    private function renderCheckout(string $slug): Response
+    {
+        $course = $this->repo->findCourseBySlug($slug, false);
+        if ($course === null) {
+            return $this->renderThemed('Course Not Found', '<p>Course not found.</p>', 'error', 404);
+        }
+        $flash = Flash::consume();
+        $error = ($flash !== null && ($flash['type'] ?? '') === 'error') ? $flash['message'] : '';
+        return $this->renderThemed(
+            'Checkout · ' . (string) $course['title'],
+            LmsViews::checkout($course, Csrf::token(), $error, $this->currentLearnerEmail()),
+            'course'
+        );
+    }
+
+    private function handleCheckout(Request $request): Response
+    {
+        if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::text('Invalid CSRF token.', 403);
+        }
+        $slug = (string) ($request->params['slug'] ?? '');
+        $course = $this->repo->findCourseBySlug($slug, false);
+        if ($course === null) {
+            return Response::text('Course not found.', 404);
+        }
+        $email = strtolower(trim((string) ($request->body['email'] ?? '')));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Flash::set('error', 'Please enter a valid email address.');
+            return Response::redirect('/courses/' . rawurlencode($slug) . '/checkout');
+        }
+        $method = in_array((string) ($request->body['method'] ?? 'card'), ['card', 'upi'], true) ? (string) ($request->body['method'] ?? 'card') : 'card';
+        $_SESSION[self::LEARNER_KEY] = $email;
+        $this->enrollAndNotify((int) $course['id'], $slug, (string) $course['title'], $email, 'checkout:' . $method);
+        $this->audit->record($email, 'lms.course_purchased_demo', $slug, ['method' => $method, 'price_cents' => (int) ($course['price_cents'] ?? 0)]);
+        Flash::set('success', 'Payment confirmed! Welcome to ' . (string) $course['title'] . '.');
+        $lessons = is_array($course['lessons'] ?? null) ? $course['lessons'] : [];
+        if ($lessons !== []) {
+            return Response::redirect('/courses/' . rawurlencode($slug) . '/lesson/' . rawurlencode((string) $lessons[0]['slug']));
+        }
+        return Response::redirect('/courses/' . rawurlencode($slug));
     }
 
     private function handleEnroll(Request $request): Response

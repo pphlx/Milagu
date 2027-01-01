@@ -90,7 +90,7 @@ final class StreamingViews
     private static function styles(): string
     {
         return '<style>
-.ms-app{display:grid;grid-template-columns:76px minmax(0,1fr);gap:24px;max-width:1360px;margin:0 auto;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.ms-app{display:grid;grid-template-columns:76px minmax(0,1fr);gap:22px;width:100%;max-width:none;margin:0;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
 .ms-app a,.ms-wrap a{text-decoration:none}
 .ms-app a.ms-card,.ms-wrap a.ms-next-item,.ms-app a.ms-chip,.ms-app a.ms-rail-btn{color:#0f172a}
 .ms-app a.ms-chip.active,.ms-wrap a.ms-sub-btn{color:#fff}
