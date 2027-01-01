@@ -222,7 +222,7 @@ final class App
         $media = new MediaManager($db, $rootDir . '/site/uploads');
         $importer = new BundleImporter($cmsRepo, $rootDir . '/site/uploads', $themes, $media);
         $themeInstaller = new ThemeInstaller($codeDir . '/themes', self::VERSION);
-        $agent = new AgentController(self::VERSION, $auth, $cmsRepo, $themes, $integrity, $deploy, $audit, $previewSecret);
+        $agent = new AgentController(self::VERSION, $auth, $cmsRepo, $themes, $integrity, $deploy, $audit, $previewSecret, $media);
 
         // Serve validated media uploads safely (no script execution).
         $router->get('/media/{file}', function (Request $r) use ($media): Response {
@@ -276,6 +276,14 @@ final class App
         $router->post('/api/v1/agent/menus/update', $agentGuard(fn (Request $r): Response => $agent->updateMenuItem($r)));
         $router->post('/api/v1/agent/menus/delete', $agentGuard(fn (Request $r): Response => $agent->deleteMenuItem($r)));
         $router->post('/api/v1/agent/menus/reorder', $agentGuard(fn (Request $r): Response => $agent->reorderMenus($r)));
+        $router->post('/api/v1/agent/content/seo', $agentGuard(fn (Request $r): Response => $agent->updateSeo($r)));
+        $router->post('/api/v1/agent/content/unpublish', $agentGuard(fn (Request $r): Response => $agent->unpublish($r)));
+        $router->post('/api/v1/agent/content/delete', $agentGuard(fn (Request $r): Response => $agent->deleteContent($r)));
+        $router->get('/api/v1/agent/media', $agentGuard(fn (Request $r): Response => $agent->listMedia($r)));
+        $router->post('/api/v1/agent/media/upload', $agentGuard(fn (Request $r): Response => $agent->uploadMedia($r)));
+        $router->post('/api/v1/agent/media/delete', $agentGuard(fn (Request $r): Response => $agent->deleteMedia($r)));
+        $router->get('/api/v1/agent/settings', $agentGuard(fn (Request $r): Response => $agent->getSettings($r)));
+        $router->post('/api/v1/agent/settings', $agentGuard(fn (Request $r): Response => $agent->updateSettings($r)));
 
         $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir, $appUrl, $trustedProxies);
         $cms->register($router);

@@ -11,6 +11,7 @@ use Milagu\Core\Contract\ViewContext;
 use Milagu\Core\Http\DeployReceiver;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
+use Milagu\Core\Media\MediaManager;
 use Milagu\Core\Support\AuditLog;
 use Milagu\Core\Support\IntegrityChecker;
 use Milagu\Modules\Cms\CmsRepository;
@@ -30,6 +31,7 @@ final class AgentController
         private readonly DeployReceiver $deploy,
         private readonly AuditLog $audit,
         private readonly string $previewSecret,
+        private readonly ?MediaManager $media = null,
     ) {
     }
 
@@ -58,6 +60,14 @@ final class AgentController
                 ['name' => 'update_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/update'],
                 ['name' => 'delete_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/delete'],
                 ['name' => 'reorder_menus', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/reorder'],
+                ['name' => 'update_seo', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/content/seo'],
+                ['name' => 'unpublish', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/content/unpublish'],
+                ['name' => 'delete_content', 'scope' => 'content:delete', 'method' => 'POST', 'path' => '/api/v1/agent/content/delete'],
+                ['name' => 'list_media', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/media'],
+                ['name' => 'upload_media', 'scope' => 'media:write', 'method' => 'POST', 'path' => '/api/v1/agent/media/upload'],
+                ['name' => 'delete_media', 'scope' => 'media:write', 'method' => 'POST', 'path' => '/api/v1/agent/media/delete'],
+                ['name' => 'get_settings', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/settings'],
+                ['name' => 'update_settings', 'scope' => 'settings:write', 'method' => 'POST', 'path' => '/api/v1/agent/settings'],
             ],
         ]);
     }
@@ -161,7 +171,19 @@ final class AgentController
         }
 
         $actor = 'agent:' . $agent['label'];
+        $existing = $this->cms->findBySlug($slug, true);
         $result = $this->cms->saveDraft($collection, $slug, $title, $bodyMd, $blocks, $actor, $summary);
+        // Apply SEO fields on new/draft items only so draft:write never mutates live published SEO.
+        if (
+            ($existing === null || ($existing['status'] ?? '') !== 'published') &&
+            (array_key_exists('excerpt', $request->body) || array_key_exists('meta_description', $request->body))
+        ) {
+            $this->cms->updateSeo(
+                $slug,
+                (string) ($request->body['excerpt'] ?? ''),
+                (string) ($request->body['meta_description'] ?? '')
+            );
+        }
         $this->audit->record($actor, 'content.draft_upserted', $slug, ['revisionId' => $result['revisionId']]);
 
         return Response::json(['ok' => true] + $result, 201);
@@ -361,6 +383,164 @@ final class AgentController
         $actor = 'agent:' . $agent['label'];
         $this->audit->record($actor, 'menu.reordered', '', ['ids' => $ids]);
         return Response::json(['ok' => true, 'ids' => $ids]);
+    }
+
+    public function updateSeo(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'publish:approve');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $slug = trim((string) ($request->body['slug'] ?? ''));
+        if ($slug === '' || $this->cms->findBySlug($slug, true) === null) {
+            return Response::json(['error' => 'Content not found.'], 404);
+        }
+        $excerpt = (string) ($request->body['excerpt'] ?? '');
+        $metaDesc = (string) ($request->body['meta_description'] ?? '');
+        $this->cms->updateSeo($slug, $excerpt, $metaDesc);
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'content.seo_updated', $slug);
+        return Response::json(['ok' => true, 'slug' => $slug]);
+    }
+
+    public function unpublish(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'publish:approve');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $slug = trim((string) ($request->body['slug'] ?? ''));
+        if ($slug === '' || !$this->cms->unpublish($slug)) {
+            return Response::json(['error' => 'Content not found or already draft.'], 404);
+        }
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'content.unpublished', $slug);
+        return Response::json(['ok' => true, 'slug' => $slug]);
+    }
+
+    public function deleteContent(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'content:delete');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $slug = trim((string) ($request->body['slug'] ?? ''));
+        if ($slug === 'home') {
+            return Response::json(['error' => "The 'home' page cannot be deleted."], 422);
+        }
+        if ($slug === '' || !$this->cms->deleteItem($slug)) {
+            return Response::json(['error' => 'Content not found.'], 404);
+        }
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'content.deleted', $slug);
+        return Response::json(['ok' => true, 'slug' => $slug]);
+    }
+
+    public function listMedia(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'content:read');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        if ($this->media === null) {
+            return Response::json(['error' => 'Media service is unavailable.'], 503);
+        }
+        return Response::json(['items' => $this->media->listAll()]);
+    }
+
+    public function uploadMedia(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'media:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        if ($this->media === null) {
+            return Response::json(['error' => 'Media service is unavailable.'], 503);
+        }
+        $filename = trim((string) ($request->body['filename'] ?? ''));
+        $b64 = (string) ($request->body['contentBase64'] ?? '');
+        if ($filename === '' || $b64 === '') {
+            return Response::json(['error' => 'filename and contentBase64 are required.'], 422);
+        }
+        $bytes = base64_decode($b64, true);
+        if (!is_string($bytes) || $bytes === '' || strlen($bytes) > MediaManager::MAX_BYTES) {
+            return Response::json(['error' => 'Invalid or oversized media payload (max 10 MB).'], 422);
+        }
+        $tmpFile = rtrim(sys_get_temp_dir(), '\\/') . '/mlg_api_media_' . bin2hex(random_bytes(8));
+        file_put_contents($tmpFile, $bytes, LOCK_EX);
+        try {
+            $actor = 'agent:' . $agent['label'];
+            $res = $this->media->store($filename, $tmpFile, strlen($bytes), $actor, false);
+            if (!$res['ok']) {
+                return Response::json(['error' => (string) ($res['error'] ?? 'Upload rejected.')], 422);
+            }
+            $this->audit->record($actor, 'media.uploaded', (string) ($res['filename'] ?? ''));
+            return Response::json($res, 201);
+        } finally {
+            @unlink($tmpFile);
+        }
+    }
+
+    public function deleteMedia(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'media:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        if ($this->media === null) {
+            return Response::json(['error' => 'Media service is unavailable.'], 503);
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        if ($id <= 0 || !$this->media->delete($id)) {
+            return Response::json(['error' => 'Media item not found.'], 404);
+        }
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'media.deleted', (string) $id);
+        return Response::json(['ok' => true, 'id' => $id]);
+    }
+
+    public function getSettings(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'schema:read');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        return Response::json([
+            'site_name' => $this->cms->getSetting('site_name', 'Milagu Site'),
+            'site_tagline' => $this->cms->getSetting('site_tagline', ''),
+        ]);
+    }
+
+    public function updateSettings(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'settings:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $updated = [];
+        if (array_key_exists('site_name', $request->body)) {
+            $name = trim((string) $request->body['site_name']);
+            if ($name === '' || mb_strlen($name) > 120) {
+                return Response::json(['error' => 'site_name must be 1–120 characters.'], 422);
+            }
+            $this->cms->setSetting('site_name', $name);
+            $updated[] = 'site_name';
+        }
+        if (array_key_exists('site_tagline', $request->body)) {
+            $tagline = trim((string) $request->body['site_tagline']);
+            if (mb_strlen($tagline) > 240) {
+                return Response::json(['error' => 'site_tagline must be at most 240 characters.'], 422);
+            }
+            $this->cms->setSetting('site_tagline', $tagline);
+            $updated[] = 'site_tagline';
+        }
+        if ($updated === []) {
+            return Response::json(['error' => 'Provide site_name and/or site_tagline.'], 422);
+        }
+        $this->cms->flushCache();
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'settings.updated', 'site', ['keys' => $updated]);
+        return Response::json(['ok' => true, 'updated' => $updated]);
     }
 
     /** @return array{id: int, label: string, scopes: list<string>}|Response */

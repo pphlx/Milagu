@@ -64,6 +64,11 @@ final class CmsRepository
         $this->cache->flush();
     }
 
+    public function flushCache(): int
+    {
+        return $this->cache->flush();
+    }
+
     /** @return array<string, mixed> */
     public function tokenOverrides(): array
     {

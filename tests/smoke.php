@@ -858,4 +858,59 @@ assertTrue(str_contains($menusHtml, '/admin-assets/menus.js') && str_contains($m
 $contentHtml = \Milagu\Modules\Cms\AdminViews::content(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', []);
 assertTrue(str_contains($contentHtml, '/admin-assets/slug-autofill.js') && !str_contains($contentHtml, '<script>'), 'Content view loads external slug-autofill.js (strict CSP)');
 
+// 24q. Agent API parity: SEO (draft-isolated), unpublish, delete (home protected)
+$parityAgent = new \Milagu\Core\Api\AgentController('1.0.0', $auth, $repo, $themes, $checker, $deploy, $audit, 'prev-secret', $media);
+$pubBot = $auth->issueAgentKey('pub-bot', ['content:read', 'draft:write', 'publish:approve']);
+$delBot = $auth->issueAgentKey('del-bot', ['content:delete']);
+$mediaBot = $auth->issueAgentKey('media-bot', ['content:read', 'media:write']);
+$setBot = $auth->issueAgentKey('set-bot', ['schema:read', 'settings:write']);
+
+// Draft with SEO persists on new draft
+$seoDraftRes = $parityAgent->upsertDraft(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/draft', [], [
+    'slug' => 'agent-seo-page',
+    'title' => 'SEO Page',
+    'collection' => 'page',
+    'body_md' => 'Hello',
+    'excerpt' => 'Draft excerpt',
+    'meta_description' => 'Draft meta',
+], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'));
+$seoCreated = $repo->findBySlug('agent-seo-page', true);
+assertTrue($seoDraftRes->status === 201 && ($seoCreated['meta_description'] ?? '') === 'Draft meta', 'Agent upsert_draft saves SEO on new draft');
+$parityAgent->publish(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/publish', [], ['slug' => 'agent-seo-page'], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'));
+
+// draft:write alone cannot mutate SEO of already-published page
+$parityAgent->upsertDraft(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/draft', [], [
+    'slug' => 'agent-seo-page',
+    'title' => 'SEO Page v2',
+    'meta_description' => 'Hijacked meta',
+], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'));
+assertTrue(($repo->findBySlug('agent-seo-page')['meta_description'] ?? '') === 'Draft meta', 'Agent upsert_draft does not mutate live published SEO');
+
+// publish:approve updates live SEO and unpublishes
+assertTrue($parityAgent->updateSeo(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/seo', [], ['slug' => 'agent-seo-page', 'excerpt' => 'Live excerpt', 'meta_description' => 'Live meta'], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'))->status === 200, 'Agent updateSeo updates live SEO with publish:approve');
+assertTrue(($repo->findBySlug('agent-seo-page')['meta_description'] ?? '') === 'Live meta', 'Live meta description updated via Agent API');
+assertTrue($parityAgent->unpublish(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/unpublish', [], ['slug' => 'agent-seo-page'], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'))->status === 200 && $repo->findBySlug('agent-seo-page') === null, 'Agent unpublish hides page from public');
+
+// Delete requires content:delete and protects home
+assertTrue($parityAgent->deleteContent(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/delete', [], ['slug' => 'agent-seo-page'], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'))->status === 401, 'Agent deleteContent denies key without content:delete');
+assertTrue($parityAgent->deleteContent(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/delete', [], ['slug' => 'home'], '', ['authorization' => 'Bearer ' . $delBot['token']], '127.0.0.1'))->status === 422, 'Agent deleteContent protects home page');
+assertTrue($parityAgent->deleteContent(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/content/delete', [], ['slug' => 'agent-seo-page'], '', ['authorization' => 'Bearer ' . $delBot['token']], '127.0.0.1'))->status === 200, 'Agent deleteContent deletes item with content:delete');
+
+// 24r. Agent media upload/list/delete enforces media:write and blocks scripted SVG
+$svgBad = base64_encode('<svg><script>alert(1)</script></svg>');
+$svgGood = base64_encode('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12"/></svg>');
+assertTrue($parityAgent->uploadMedia(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/media/upload', [], ['filename' => 'ok.svg', 'contentBase64' => $svgGood], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'))->status === 401, 'Agent uploadMedia denies key without media:write');
+assertTrue($parityAgent->uploadMedia(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/media/upload', [], ['filename' => 'bad.svg', 'contentBase64' => $svgBad], '', ['authorization' => 'Bearer ' . $mediaBot['token']], '127.0.0.1'))->status === 422, 'Agent uploadMedia blocks scripted SVG');
+$upRes = $parityAgent->uploadMedia(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/media/upload', [], ['filename' => 'ok.svg', 'contentBase64' => $svgGood], '', ['authorization' => 'Bearer ' . $mediaBot['token']], '127.0.0.1'));
+$upData = json_decode($upRes->body, true);
+assertTrue($upRes->status === 201 && isset($upData['id']), 'Agent uploadMedia stores clean SVG safely');
+assertTrue($parityAgent->listMedia(new \Milagu\Core\Http\Request('GET', '/api/v1/agent/media', [], [], '', ['authorization' => 'Bearer ' . $mediaBot['token']], '127.0.0.1'))->status === 200, 'Agent listMedia returns media records');
+assertTrue($parityAgent->deleteMedia(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/media/delete', [], ['id' => (int) $upData['id']], '', ['authorization' => 'Bearer ' . $mediaBot['token']], '127.0.0.1'))->status === 200, 'Agent deleteMedia deletes uploaded asset');
+
+// 24s. Agent settings require settings:write scope
+assertTrue($parityAgent->updateSettings(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/settings', [], ['site_name' => 'Nope'], '', ['authorization' => 'Bearer ' . $pubBot['token']], '127.0.0.1'))->status === 401, 'Agent updateSettings denies key without settings:write');
+assertTrue($parityAgent->updateSettings(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/settings', [], ['site_name' => 'Milagu Official', 'site_tagline' => 'Fast PHP'], '', ['authorization' => 'Bearer ' . $setBot['token']], '127.0.0.1'))->status === 200, 'Agent updateSettings updates site_name and site_tagline');
+$getSet = json_decode($parityAgent->getSettings(new \Milagu\Core\Http\Request('GET', '/api/v1/agent/settings', [], [], '', ['authorization' => 'Bearer ' . $setBot['token']], '127.0.0.1'))->body, true);
+assertTrue(($getSet['site_name'] ?? '') === 'Milagu Official' && ($getSet['site_tagline'] ?? '') === 'Fast PHP', 'Agent getSettings returns updated settings');
+
 echo "ALL SMOKE TESTS PASSED\n";
