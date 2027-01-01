@@ -76,7 +76,19 @@ final class StreamingViews
 .ms-chip.active{background:#0f172a;color:#fff}
 .ms-hero{display:grid;grid-template-columns:1.35fr 1fr;gap:0;border-radius:18px;overflow:hidden;background:#0b1120;color:#fff;margin-bottom:28px;box-shadow:0 24px 50px -28px rgba(15,23,42,.55);text-decoration:none}
 .ms-hero-media{position:relative;min-height:270px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.ms-play-ring{width:64px;height:64px;border-radius:999px;background:rgba(15,23,42,.62);border:2px solid rgba(255,255,255,.78);display:grid;place-items:center;color:#fff;font-size:22px;padding-left:4px;backdrop-filter:blur(6px)}
+.ms-hero-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ms-hero-scrim{position:absolute;inset:0;background:linear-gradient(90deg,rgba(2,6,23,.25) 0%,rgba(2,6,23,.55) 100%)}
+.ms-play-ring{position:relative;z-index:2;width:68px;height:68px;border-radius:999px;background:rgba(15,23,42,.68);border:2px solid rgba(255,255,255,.88);display:grid;place-items:center;color:#fff;font-size:24px;padding-left:4px;backdrop-filter:blur(6px);transition:transform .16s ease}
+.ms-hero:hover .ms-play-ring{transform:scale(1.07)}
+.ms-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .28s ease}
+.ms-card:hover .ms-thumb img{transform:scale(1.04)}
+.ms-thumb-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(2,6,23,.18) 0%,rgba(2,6,23,.05) 45%,rgba(2,6,23,.42) 100%)}
+.ms-thumb-play{position:relative;z-index:2;width:46px;height:46px;border-radius:999px;background:rgba(15,23,42,.58);border:1.5px solid rgba(255,255,255,.85);display:grid;place-items:center;font-size:16px;padding-left:3px;backdrop-filter:blur(4px)}
+.ms-thumb-label{position:absolute;z-index:3;left:10px;top:10px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:rgba(15,23,42,.74);color:#fff;backdrop-filter:blur(4px)}
+.ms-thumb-label.lock{background:rgba(194,65,12,.94)}
+.ms-thumb-label.free{background:rgba(4,120,87,.92)}
+.ms-dur{position:absolute;z-index:3;right:8px;bottom:8px;background:rgba(2,6,23,.88);color:#fff;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:5px;font-variant-numeric:tabular-nums}
+.ms-next-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .ms-hero-body{padding:28px 30px;display:flex;flex-direction:column;justify-content:center;gap:12px}
 .ms-hero-tag{display:inline-flex;align-self:flex-start;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:rgba(251,146,60,.2);color:#fdba74;border:1px solid rgba(251,146,60,.35)}
 .ms-hero-body h2{margin:0;font-size:26px;line-height:1.2;letter-spacing:-.02em;color:#fff}
@@ -180,14 +192,25 @@ final class StreamingViews
             return $html . '<div style="border:1px solid #e2e8f0;border-radius:16px;padding:42px;text-align:center;background:#fff"><h3 style="margin:0 0 8px">No matching streams</h3><p style="margin:0;color:#64748b">Try clearing your filter or publish a new stream in <code>/admin/streaming</code>.</p></div></div>';
         }
 
-        // Featured spotlight hero on unfiltered catalog view.
+        // Featured spotlight hero on unfiltered catalog view (prefer a FREE playable video first).
         $gridVideos = $filtered;
         if ($q === '' && $f === 'all' && count($filtered) >= 2) {
-            $hero = array_shift($gridVideos);
+            $heroIdx = 0;
+            foreach ($filtered as $i => $cand) {
+                if (($cand['access_mode'] ?? 'free') === 'free' && ($cand['media_kind'] ?? 'video') === 'video') {
+                    $heroIdx = $i;
+                    break;
+                }
+            }
+            $hero = $gridVideos[$heroIdx];
+            array_splice($gridVideos, $heroIdx, 1);
             $heroMode = (string) ($hero['access_mode'] ?? 'free');
             $heroDur = self::fmtDuration((int) ($hero['duration_sec'] ?? 0));
+            $heroPoster = (string) ($hero['poster_url'] ?? '');
             $html .= '<a class="ms-hero" href="/watch/' . self::e($hero['slug']) . '">'
                 . '<div class="ms-hero-media" style="background:' . self::coverPalette((string) $hero['slug']) . '">'
+                . ($heroPoster !== '' ? '<img src="' . self::e($heroPoster) . '" alt="' . self::e($hero['title']) . '" loading="eager">' : '')
+                . '<div class="ms-hero-scrim"></div>'
                 . '<div class="ms-play-ring">&#9654;</div>'
                 . '<span class="ms-dur">' . self::e($heroDur) . '</span>'
                 . '</div>'
@@ -213,10 +236,10 @@ final class StreamingViews
                 . '<div class="ms-thumb" style="background:' . self::coverPalette($slug) . '">';
             if ($poster !== '') {
                 $html .= '<img src="' . self::e($poster) . '" alt="' . self::e($v['title']) . '" loading="lazy">';
-            } else {
-                $html .= '<div class="ms-thumb-play">' . ($kind === 'audio' ? '&#9835;' : '&#9654;') . '</div>';
             }
-            $html .= '<span class="' . $badgeCls . '">' . self::e($badgeTxt) . '</span>'
+            $html .= '<div class="ms-thumb-scrim"></div>'
+                . '<div class="ms-thumb-play">' . ($kind === 'audio' ? '&#9835;' : '&#9654;') . '</div>'
+                . '<span class="' . $badgeCls . '">' . self::e($badgeTxt) . '</span>'
                 . '<span class="ms-dur">' . self::e($dur) . '</span>'
                 . '</div>'
                 . '<div class="ms-meta-row">'
@@ -263,7 +286,7 @@ final class StreamingViews
         } else {
             $poster = (string) ($video['poster_url'] ?? '');
             $posterAttr = $poster !== '' ? ' poster="' . self::e($poster) . '"' : '';
-            $html .= '<div class="ms-stage"><video controls preload="metadata"' . $posterAttr . ' src="' . self::e($signedUrl) . '"></video></div>';
+            $html .= '<div class="ms-stage"><video controls playsinline preload="metadata"' . $posterAttr . ' src="' . self::e($signedUrl) . '"></video></div>';
         }
 
         $html .= '<h1 class="ms-watch-title">' . self::e($video['title']) . '</h1>'
@@ -292,9 +315,11 @@ final class StreamingViews
             $shown++;
             $iSlug = (string) ($item['slug'] ?? '');
             $iMode = (string) ($item['access_mode'] ?? 'free');
+            $iPoster = (string) ($item['poster_url'] ?? '');
             $html .= '<a class="ms-next-item" href="/watch/' . self::e($iSlug) . '">'
                 . '<div class="ms-next-thumb" style="background:' . self::coverPalette($iSlug) . '">'
-                . '<span>' . (($item['media_kind'] ?? 'video') === 'audio' ? '&#9835;' : '&#9654;') . '</span>'
+                . ($iPoster !== '' ? '<img src="' . self::e($iPoster) . '" alt="' . self::e($item['title']) . '" loading="lazy">' : '')
+                . '<span style="position:relative;z-index:2;text-shadow:0 1px 6px rgba(0,0,0,.75)">' . (($item['media_kind'] ?? 'video') === 'audio' ? '&#9835;' : '&#9654;') . '</span>'
                 . '<span class="ms-dur" style="font-size:10.5px;padding:1px 5px">' . self::e(self::fmtDuration((int) ($item['duration_sec'] ?? 0))) . '</span>'
                 . '</div>'
                 . '<div><p class="ms-next-title">' . self::e($item['title']) . '</p>'

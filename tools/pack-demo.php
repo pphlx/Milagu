@@ -111,6 +111,9 @@ foreach ([
     ['milagu-starter-kit', 'Milagu Starter Kit', 'Complete digital template pack for agencies launching client sites.', 2900, 25, 'digital'],
     ['academy-pro-bundle', 'Academy Pro Theme Bundle', 'Modern LMS & course storefront theme presets built on Contract v1.1.', 4900, 50, 'digital'],
     ['stream-studio-pack', 'Stream Studio UI Pack', 'Theater player layouts, chapter cards, and sponsor slot components.', 3900, 40, 'digital'],
+    ['agency-deploy-toolkit', 'Agency Deploy Toolkit', 'Automated CI/CD recipes, Docker Compose stacks, and Traefik v3 templates.', 5900, 30, 'digital'],
+    ['seo-blog-blueprint', '3-Column SEO Blog Pack', 'High-converting sticky TOC, author cards, newsletter, and sponsor rail layouts.', 2400, 60, 'digital'],
+    ['pqc-audit-checklist', 'Security & PQC Audit Pack', 'Hardening guides, CSP headers, and NIST ML-DSA-65 release verification scripts.', 1900, 100, 'digital'],
 ] as [$pSlug, $pTitle, $pSum, $pCents, $pQty, $pType]) {
     $commerce->saveProduct([
         'slug' => $pSlug,
@@ -207,16 +210,18 @@ foreach ([
 
 $streaming = new \Milagu\Modules\Streaming\StreamingRepository($db);
 $sampleStreams = [
-    ['platform-walkthrough', 'Milagu v1.0 Full Architecture Walkthrough', 'Tour the Managed Core, 5 isolated Contract v1 modules, and zero-cPanel atomic deploy pipeline.', 'video', 'free', 862],
-    ['building-youtube-scale-ui', 'Designing Modern Video Portals on Pure PHP', 'How to build theater players, Up Next rails, and signed HLS delivery without Node.js runtime bloat.', 'video', 'free', 1245],
-    ['zero-sql-theme-contract', 'Theme Contract v1.1 Deep Dive', 'Swap entire frontends cleanly while keeping content, menus, and module routes 100% intact.', 'video', 'free', 694],
-    ['eventbus-microservices', 'Decoupled Modules With EventBus Outbox', 'Replacing fragile cross-module SQL joins with idempotent domain events and automatic retries.', 'video', 'subscriber', 1580],
-    ['agent-api-mcp-demo', 'Driving a Full Site With AI Agents & MCP', 'Scoped bearer keys, draft/publish workflows, and dynamic MCP tool discovery in action.', 'video', 'free', 940],
-    ['database-isolation-workshop', 'Live Workshop: Splitting MySQL & PostgreSQL Per Module', 'Move billing and streaming to dedicated DB_BILLING_DSN / DB_STREAMING_DSN servers with zero rewrites.', 'video', 'subscriber', 2410],
-    ['post-quantum-security-cast', 'Audio Briefing: Post-Quantum ML-DSA-65 Manifests', 'Why Milagu pins NIST FIPS 204 signatures to protect Managed auto-updates from supply-chain risk.', 'audio', 'free', 1120],
-    ['scaling-shared-to-vps', 'From Shared Hosting to Docker & Traefik v3', 'Exact deployment blueprint for launching small and scaling to multi-container production.', 'video', 'paid', 1835],
+    ['platform-walkthrough', 'Milagu v1.0 Full Architecture Walkthrough', 'Tour the Managed Core, 5 isolated Contract v1 modules, and zero-cPanel atomic deploy pipeline. Plays natively in HD.', 'video', 'free', 862, 'https://media.w3.org/2010/05/sintel/trailer_hd.mp4', 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=960&q=80'],
+    ['building-youtube-scale-ui', 'Designing Modern Video Portals on Pure PHP', 'How to build theater players, Up Next rails, and signed media delivery without Node.js runtime bloat.', 'video', 'free', 1245, 'https://media.w3.org/2010/05/bunny/trailer.mp4', 'https://images.unsplash.com/photo-1461749280684-dccba630e2f6?auto=format&fit=crop&w=960&q=80'],
+    ['zero-sql-theme-contract', 'Theme Contract v1.1 Deep Dive', 'Swap entire frontends cleanly while keeping content, menus, and module routes 100% intact.', 'video', 'free', 694, 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4', 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=960&q=80'],
+    ['eventbus-microservices', 'Decoupled Modules With EventBus Outbox', 'Replacing fragile cross-module SQL joins with idempotent domain events and automatic retries.', 'video', 'subscriber', 1580, 'https://media.w3.org/2010/05/sintel/trailer_hd.mp4', 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=960&q=80'],
+    ['agent-api-mcp-demo', 'Driving a Full Site With AI Agents & MCP', 'Scoped bearer keys, draft/publish workflows, and dynamic MCP tool discovery in action.', 'video', 'free', 940, 'https://media.w3.org/2010/05/bunny/trailer.mp4', 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=960&q=80'],
+    ['database-isolation-workshop', 'Live Workshop: Splitting MySQL & PostgreSQL Per Module', 'Move billing and streaming to dedicated DB_BILLING_DSN / DB_STREAMING_DSN servers with zero rewrites.', 'video', 'subscriber', 2410, 'https://media.w3.org/2010/05/sintel/trailer_hd.mp4', 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=960&q=80'],
+    ['post-quantum-security-cast', 'Post-Quantum ML-DSA-65 Release Verification', 'Why Milagu pins NIST FIPS 204 signatures to protect Managed auto-updates from supply-chain risk.', 'video', 'free', 1120, 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4', 'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=960&q=80'],
+    ['scaling-shared-to-vps', 'From Shared Hosting to Docker & Traefik v3', 'Exact deployment blueprint for launching small and scaling to multi-container production.', 'video', 'paid', 1835, 'https://media.w3.org/2010/05/bunny/trailer.mp4', 'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=960&q=80'],
+    ['headless-lms-walkthrough', 'Building Interactive Courses & Certificates', 'Progress tracking, syllabus sidebars, and EventBus auto-enrollment triggered by paid orders.', 'video', 'free', 1030, 'https://media.w3.org/2010/05/sintel/trailer_hd.mp4', 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=960&q=80'],
+    ['fast-sqlite-to-postgres', 'Benchmarking SQLite, MySQL 8.4 & PostgreSQL 16', 'Real query plans, FTS search indexes, and zero-downtime migration strategies across engines.', 'video', 'free', 1420, 'https://media.w3.org/2010/05/bunny/trailer.mp4', 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=960&q=80'],
 ];
-foreach ($sampleStreams as $idx => [$sSlug, $sTitle, $sSum, $sKind, $sAccess, $sDur]) {
+foreach ($sampleStreams as $idx => [$sSlug, $sTitle, $sSum, $sKind, $sAccess, $sDur, $sUrl, $sPoster]) {
     $streaming->saveVideo([
         'slug' => $sSlug,
         'title' => $sTitle,
@@ -224,7 +229,8 @@ foreach ($sampleStreams as $idx => [$sSlug, $sTitle, $sSum, $sKind, $sAccess, $s
         'media_kind' => $sKind,
         'access_mode' => $sAccess,
         'duration_sec' => $sDur,
-        'stream_url' => 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+        'stream_url' => $sUrl,
+        'poster_url' => $sPoster,
         'status' => 'published',
     ]);
     $vRow = $streaming->findBySlug($sSlug, true);

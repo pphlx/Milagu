@@ -17,39 +17,89 @@ final class CommerceViews
         return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    private static function productImage(string $slug): string
+    {
+        $photos = [
+            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1531297484001-80022131f5a1?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1461749280684-dccba630e2f6?auto=format&fit=crop&w=960&q=80',
+        ];
+        return $photos[abs(crc32($slug)) % count($photos)];
+    }
+
     /** @param list<array<string, mixed>> $products */
     public static function catalog(array $products, string $csrf, string $notice = ''): string
     {
-        $html = '';
+        $html = '<style>
+.mc-wrap{max-width:1280px;margin:0 auto;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.mc-wrap a{text-decoration:none}
+.mc-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:24px}
+.mc-top h1{margin:0 0 6px;font-size:32px;letter-spacing:-.025em;line-height:1.15}
+.mc-top p{margin:0;color:#475569;font-size:15px}
+.mc-cart-btn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:999px;background:#0f172a;color:#fff !important;font-weight:700;font-size:13.5px}
+.mc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px}
+.mc-card{display:flex;flex-direction:column;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 8px 24px -18px rgba(15,23,42,.35);transition:transform .16s ease,box-shadow .16s ease}
+.mc-card:hover{transform:translateY(-3px);box-shadow:0 18px 36px -20px rgba(15,23,42,.42)}
+.mc-img{position:relative;aspect-ratio:16/10;overflow:hidden;background:#0f172a}
+.mc-img img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .28s ease}
+.mc-card:hover .mc-img img{transform:scale(1.04)}
+.mc-tag{position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.74);color:#fff;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;backdrop-filter:blur(4px)}
+.mc-body{padding:20px;display:flex;flex-direction:column;flex:1}
+.mc-title{margin:0 0 8px;font-size:18px;font-weight:800;line-height:1.3;letter-spacing:-.015em}
+.mc-title a{color:#0f172a}
+.mc-desc{margin:0 0 16px;font-size:13.5px;color:#475569;line-height:1.55;flex:1}
+.mc-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:14px;border-top:1px solid #f1f5f9;margin-bottom:14px}
+.mc-price{font-size:20px;font-weight:800;letter-spacing:-.02em;color:#0f172a}
+.mc-stock{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px}
+.mc-stock.in{background:#ecfdf5;color:#047857}
+.mc-stock.out{background:#fef2f2;color:#b91c1c}
+.mc-btn{width:100%;height:42px;border-radius:10px;border:0;background:#0f172a;color:#fff;font-weight:700;font-size:14px;cursor:pointer;transition:background .12s ease}
+.mc-btn:hover{background:#1e293b}
+</style><div class="mc-wrap">';
+
+        $html .= '<div class="mc-top">'
+            . '<div><h1>Milagu Store</h1><p>Themes, agency toolkits, and digital bundles &mdash; isolated <code style="font-size:13px">commerce_*</code> storefront.</p></div>'
+            . '<a class="mc-cart-btn" href="/shop/cart">View Cart &rarr;</a>'
+            . '</div>';
+
         if ($notice !== '') {
-            $html .= '<p style="padding:12px 16px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:14px">' . self::e($notice) . '</p>';
+            $html .= '<p style="padding:12px 16px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:14px;margin:0 0 20px">' . self::e($notice) . '</p>';
         }
-        $html .= '<p><a href="/shop/cart">View Cart &rarr;</a></p>';
         if ($products === []) {
-            return $html . '<p>No products are published yet. Add products in <code>/admin/commerce</code> or via the Agent API.</p>';
+            return $html . '<p>No products are published yet. Add products in <code>/admin/commerce</code> or via the Agent API.</p></div>';
         }
-        $html .= '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;margin-top:18px">';
+        $html .= '<div class="mc-grid">';
         foreach ($products as $p) {
+            $slug = (string) ($p['slug'] ?? '');
             $price = CommerceRepository::formatMoney((int) $p['price_cents'], (string) ($p['currency'] ?? 'USD'));
             $inStock = (int) ($p['track_stock'] ?? 0) === 0 || (int) ($p['stock_qty'] ?? 0) > 0;
-            $html .= '<div style="border:1px solid #e2e8f0;border-radius:12px;padding:18px;background:#fff">';
-            $html .= '<h3 style="margin:0 0 6px"><a href="/shop/product/' . self::e($p['slug']) . '">' . self::e($p['title']) . '</a></h3>';
-            $html .= '<p style="margin:0 0 12px;font-size:14px;color:#475569">' . self::e($p['summary'] ?? '') . '</p>';
-            $html .= '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px">';
-            $html .= '<strong>' . self::e($price) . '</strong>';
-            $html .= '<span style="font-size:12px;color:' . ($inStock ? '#047857' : '#b91c1c') . '">' . ($inStock ? 'In stock' : 'Out of stock') . '</span>';
-            $html .= '</div>';
+            $typeLabel = ucfirst((string) ($p['product_type'] ?? 'digital'));
+            $html .= '<article class="mc-card">'
+                . '<a class="mc-img" href="/shop/product/' . self::e($slug) . '">'
+                . '<img src="' . self::e(self::productImage($slug)) . '" alt="' . self::e($p['title']) . '" loading="lazy">'
+                . '<span class="mc-tag">' . self::e($typeLabel) . '</span>'
+                . '</a>'
+                . '<div class="mc-body">'
+                . '<h3 class="mc-title"><a href="/shop/product/' . self::e($slug) . '">' . self::e($p['title']) . '</a></h3>'
+                . '<p class="mc-desc">' . self::e($p['summary'] ?? '') . '</p>'
+                . '<div class="mc-meta">'
+                . '<span class="mc-price">' . self::e($price) . '</span>'
+                . '<span class="mc-stock ' . ($inStock ? 'in' : 'out') . '">' . ($inStock ? 'In stock' : 'Out of stock') . '</span>'
+                . '</div>';
             if ($inStock) {
                 $html .= '<form method="post" action="/shop/cart/add">'
                     . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-                    . '<input type="hidden" name="slug" value="' . self::e($p['slug']) . '">'
+                    . '<input type="hidden" name="slug" value="' . self::e($slug) . '">'
                     . '<input type="hidden" name="qty" value="1">'
-                    . '<button type="submit" style="width:100%;height:36px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:600;cursor:pointer">Add to Cart</button>'
+                    . '<button class="mc-btn" type="submit">Add to Cart</button>'
                     . '</form>';
             }
-            $html .= '</div>';
+            $html .= '</div></article>';
         }
-        return $html . '</div>';
+        return $html . '</div></div>';
     }
 
     /** @param array<string, mixed> $product */

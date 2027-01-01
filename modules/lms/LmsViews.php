@@ -17,6 +17,17 @@ final class LmsViews
         return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    private static function courseImage(string $slug): string
+    {
+        $photos = [
+            'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?auto=format&fit=crop&w=960&q=80',
+            'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=960&q=80',
+        ];
+        return $photos[abs(crc32($slug)) % count($photos)];
+    }
+
     private static function coursePalette(string $slug): string
     {
         $palettes = [
@@ -50,8 +61,11 @@ final class LmsViews
 .la-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:22px}
 .la-card{display:flex;flex-direction:column;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;background:#fff;text-decoration:none;color:inherit;box-shadow:0 8px 24px -18px rgba(15,23,42,.35);transition:transform .16s ease,box-shadow .16s ease}
 .la-card:hover{transform:translateY(-3px);box-shadow:0 18px 36px -20px rgba(15,23,42,.45)}
-.la-cover{position:relative;height:160px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;color:#fff}
-.la-cover-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.la-cover{position:relative;height:185px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;overflow:hidden}
+.la-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .28s ease}
+.la-card:hover .la-cover img{transform:scale(1.04)}
+.la-cover-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,23,42,.38) 0%,rgba(15,23,42,.68) 100%)}
+.la-cover-row{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .la-pill-light{display:inline-flex;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.35);font-size:11.5px;font-weight:700;color:#fff;backdrop-filter:blur(4px)}
 .la-cover-icon{font-size:32px;opacity:.92}
 .la-card-body{padding:20px;display:flex;flex-direction:column;flex:1}
@@ -121,8 +135,10 @@ final class LmsViews
                 : 'Free Access';
             $html .= '<a class="la-card" href="/courses/' . self::e($slug) . '">'
                 . '<div class="la-cover" style="background:' . self::coursePalette($slug) . '">'
+                . '<img src="' . self::e(self::courseImage($slug)) . '" alt="' . self::e($c['title']) . '" loading="lazy">'
+                . '<div class="la-cover-scrim"></div>'
                 . '<div class="la-cover-row"><span class="la-pill-light">' . self::e($badge) . '</span><span class="la-pill-light">Self-paced</span></div>'
-                . '<div class="la-cover-icon">&#127891;</div>'
+                . '<div style="position:relative;z-index:2;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#e2e8f0">Milagu Academy Track</div>'
                 . '</div>'
                 . '<div class="la-card-body">'
                 . '<h3>' . self::e($c['title']) . '</h3>'
