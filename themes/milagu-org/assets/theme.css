@@ -938,7 +938,8 @@ a {
   grid-template-columns: 215px minmax(0, 740px) 240px;
   justify-content: center;
   gap: 40px;
-  align-items: start;
+  /* Must stretch so sticky rails stay pinned for the full article height, then release cleanly. */
+  align-items: stretch;
 }
 
 .mg-rail-sticky {
