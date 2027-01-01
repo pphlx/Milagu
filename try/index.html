@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Try Milagu — Temporary In-Browser Sandbox</title>
+  <link rel="stylesheet" href="./try.css">
+</head>
+<body>
+  <header class="tr-header">
+    <a class="tr-brand" href="/">
+      <span class="tr-mark" aria-hidden="true"><span class="tr-mark-dot"></span></span>
+      <span>Milagu Sandbox</span>
+    </a>
+    <div class="tr-badge">Temporary &middot; Resets on Reload</div>
+  </header>
+
+  <main class="tr-main">
+    <section class="tr-card" id="tr-status-card">
+      <div class="tr-spinner" id="tr-spinner" aria-hidden="true"></div>
+      <h1 id="tr-title">Starting Milagu&hellip;</h1>
+      <p id="tr-status">Preparing in-browser PHP + SQLite sandbox.</p>
+      <p class="tr-note">
+        This site is temporary. Changes are stored only in your browser&rsquo;s memory and are lost when you reload or close this tab.
+      </p>
+
+      <div class="tr-fallback" id="tr-fallback" hidden>
+        <h2>Run locally in 10 seconds</h2>
+        <p>This static host does not yet bundle the self-hosted <code>php-wasm</code> worker. Download the demo archive or launch locally with Docker or PHP&rsquo;s built-in server:</p>
+        <pre><code>git clone https://github.com/pphlx/Milagu.git
+cd Milagu
+docker compose up -d --build
+# Open http://127.0.0.1:8080/install</code></pre>
+        <div class="tr-actions">
+          <a class="tr-btn tr-btn-primary" href="https://github.com/pphlx/Milagu/releases" target="_blank" rel="noopener noreferrer">Download ZIP</a>
+          <a class="tr-btn tr-btn-secondary" href="https://milagu.org/docs">Read Docs</a>
+        </div>
+      </div>
+    </section>
+
+    <iframe id="tr-frame" class="tr-frame" title="Milagu temporary browser sandbox" hidden></iframe>
+  </main>
+
+  <script type="module" src="./try.js"></script>
+</body>
+</html>

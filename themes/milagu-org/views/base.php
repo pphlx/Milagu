@@ -30,7 +30,6 @@
       <a class="mg-brand" href="<?= $ctx->e($ctx->routes['home'] ?? '/') ?>">
         <span class="mg-mark" aria-hidden="true"><span class="mg-mark-dot"></span></span>
         <span><?= $ctx->e($ctx->site['name']) ?></span>
-        <span class="mg-ver"><?= $ctx->e($ctx->site['version'] ?? '1.0.0') ?></span>
       </a>
 
       <nav class="mg-nav" data-mg-nav aria-label="Primary navigation">
@@ -43,6 +42,7 @@
       </nav>
 
       <div class="mg-nav-actions">
+        <a class="mg-btn mg-btn-primary mg-btn-sm mg-nav-cta" href="/docs">Get Milagu</a>
         <button class="mg-menu-toggle" type="button" data-mg-menu-toggle aria-expanded="false" aria-label="Toggle navigation">Menu</button>
       </div>
     </div>
