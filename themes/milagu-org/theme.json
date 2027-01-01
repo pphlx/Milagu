@@ -1,8 +1,8 @@
 {
   "slug": "milagu-org",
-  "name": "Milagu Flagship",
+  "name": "Milagu",
   "version": "1.0.0",
-  "description": "Flagship Contract v1.1 platform theme for milagu.org showcasing CMS, Commerce, LMS, Billing, and Video Streaming on a single Managed PHP core.",
+  "description": "Default Contract v1.1 platform theme for milagu.org showcasing CMS, Commerce, LMS, Billing, and Video Streaming on a single Managed PHP core.",
   "author": "PPHLX",
   "license": "MIT",
   "category": "app",

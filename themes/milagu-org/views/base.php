@@ -97,8 +97,8 @@
       </div>
 
       <div class="mg-footer-bottom">
-        <span>&copy; <?= gmdate('Y') ?> <?= $ctx->e($ctx->site['name']) ?> · Powered by PPHLX AOT Compiler</span>
-        <span>Theme: Milagu Flagship v1.0.0 · Managed Core</span>
+        <span>&copy; <?= gmdate('Y') ?> <?= $ctx->e($ctx->site['name']) ?> · Powered by <a href="https://pphlx.org" target="_blank" rel="noopener noreferrer">PPHLX</a></span>
+        <span>Theme: Milagu v1.0.0 · Managed Core</span>
       </div>
     </div>
   </footer>

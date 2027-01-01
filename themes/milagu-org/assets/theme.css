@@ -913,6 +913,17 @@ a {
   color: var(--mg-ink-muted);
 }
 
+.mg-footer-bottom a {
+  color: var(--mg-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mg-footer-bottom a:hover {
+  color: var(--mg-highlight);
+}
+
 /* Responsive */
 @media (max-width: 960px) {
   .mg-hero-grid,
