@@ -155,30 +155,32 @@
   <div class="mlg-card">
     <div class="mlg-card-head">
       <h2 class="mlg-card-title">Deployed Releases</h2>
-      <span class="mlg-badge plain slate"><?php echo count($releases ?? []); ?> stored</span>
+      <span class="mlg-badge plain slate"><?php echo count($releaseDetails ?? []); ?> stored</span>
     </div>
     <div class="mlg-table-wrap">
       <table class="mlg-table">
-        <thead><tr><th>Release ID</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Release ID</th><th>Commit</th><th>Deployed (UTC)</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          <?php if (empty($releases)): ?>
-            <tr><td colspan="3" class="mlg-empty">No atomic releases deployed yet (running direct checkout).</td></tr>
+          <?php if (empty($releaseDetails)): ?>
+            <tr><td colspan="5" class="mlg-empty">No atomic releases deployed yet (running direct checkout).</td></tr>
           <?php else: ?>
-            <?php foreach ($releases as $rel): ?>
+            <?php foreach ($releaseDetails as $rel): ?>
               <tr>
-                <td><code class="inline"><?php echo htmlspecialchars((string)$rel, ENT_QUOTES, 'UTF-8'); ?></code></td>
+                <td><code class="inline"><?php echo htmlspecialchars((string)$rel['id'], ENT_QUOTES, 'UTF-8'); ?></code></td>
+                <td class="mono mlg-muted"><?php echo htmlspecialchars(($rel['commit'] ?? '') !== '' ? substr((string)$rel['commit'], 0, 7) : '—', ENT_QUOTES, 'UTF-8'); ?></td>
+                <td class="mono mlg-muted"><?php echo htmlspecialchars(($rel['deployedAt'] ?? '') !== '' ? gmdate('Y-m-d H:i', strtotime((string)$rel['deployedAt']) ?: time()) . ' UTC' : '—', ENT_QUOTES, 'UTF-8'); ?></td>
                 <td>
-                  <?php if ($rel === $activeRelease): ?>
+                  <?php if ((string)$rel['id'] === (string)$activeRelease): ?>
                     <span class="mlg-badge emerald">Active</span>
                   <?php else: ?>
                     <span class="mlg-badge plain slate">Previous</span>
                   <?php endif; ?>
                 </td>
                 <td style="text-align:right">
-                  <?php if ($rel !== $activeRelease): ?>
-                    <form method="post" action="/admin/releases/rollback" style="display:inline">
+                  <?php if ((string)$rel['id'] !== (string)$activeRelease): ?>
+                    <form method="post" action="/admin/releases/rollback" style="display:inline" data-confirm="Roll back live code to this release?">
                       <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
-                      <input type="hidden" name="release_id" value="<?php echo htmlspecialchars((string)$rel, ENT_QUOTES, 'UTF-8'); ?>">
+                      <input type="hidden" name="release_id" value="<?php echo htmlspecialchars((string)$rel['id'], ENT_QUOTES, 'UTF-8'); ?>">
                       <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="submit">Rollback Here</button>
                     </form>
                   <?php endif; ?>

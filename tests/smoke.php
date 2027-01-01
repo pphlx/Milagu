@@ -798,4 +798,40 @@ $ncrRes = $strictDeploy->handle(new \Milagu\Core\Http\Request('POST', '/_milagu/
 ], '127.0.0.1'));
 assertTrue($ncrRes->status === 422 && !is_dir($tmpDir . '/releases_strict/r-nocore-strict'), 'DeployReceiver strict mode rejects archive omitting core-manifest.json and cleans up');
 
+// 24n. DeployReceiver writes release.json metadata, sorts newest-first, and flushes cache on deploy/rollback
+$metaCache = new StaticCache($tmpDir . '/cache_deploy_meta');
+$metaRelDir = $tmpDir . '/releases_meta';
+$metaDeploy = new \Milagu\Core\Http\DeployReceiver($metaRelDir, $secret, 5, $audit, false, null, null, null, false, $metaCache);
+$metaCache->put('editorial:home:home', '<html>stale-v0</html>');
+$sendRel = static function (string $relId, string $commit) use ($metaDeploy, $tmpDir, $secret): \Milagu\Core\Http\Response {
+    $zp = $tmpDir . "/{$relId}.zip";
+    $z = new ZipArchive();
+    $z->open($zp, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $z->addFromString('hello.txt', $relId);
+    $z->close();
+    $bytes = (string) file_get_contents($zp);
+    $payload = (string) json_encode([
+        'releaseId' => $relId,
+        'commit' => $commit,
+        'sha256' => hash('sha256', $bytes),
+        'archiveBase64' => base64_encode($bytes),
+    ]);
+    $ts = (string) time();
+    $nonce = 'nonce-' . $relId . '-' . bin2hex(random_bytes(4));
+    $sig = hash_hmac('sha256', "{$ts}.{$nonce}.{$payload}", $secret);
+    return $metaDeploy->handle(new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], $payload, [
+        'x-milagu-signature-256' => 'sha256=' . $sig,
+        'x-milagu-timestamp' => $ts,
+        'x-milagu-nonce' => $nonce,
+    ], '127.0.0.1'));
+};
+assertTrue($sendRel('r-9-aaaaaaa', 'aaaaaaa1234')->status === 200, 'DeployReceiver deploys r-9');
+assertTrue($metaCache->get('editorial:home:home') === null, 'DeployReceiver flushes static cache on deploy');
+$metaCache->put('editorial:home:home', '<html>stale-v9</html>');
+assertTrue($sendRel('r-10-bbbbbbb', 'bbbbbbb5678')->status === 200, 'DeployReceiver deploys r-10');
+$details = $metaDeploy->listReleaseDetails();
+assertTrue(count($details) === 2 && $details[0]['id'] === 'r-10-bbbbbbb' && $details[0]['commit'] === 'bbbbbbb5678', 'DeployReceiver sorts r-10 above r-9 with commit metadata');
+$metaCache->put('editorial:home:home', '<html>stale-v10</html>');
+assertTrue($metaDeploy->rollback('r-9-aaaaaaa', 'admin') && $metaCache->get('editorial:home:home') === null, 'DeployReceiver rollback flushes static cache');
+
 echo "ALL SMOKE TESTS PASSED\n";

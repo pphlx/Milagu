@@ -109,6 +109,7 @@ final class App
             backupDir: $rootDir . '/site/storage/backups',
             trustedPublicKey: $pubkey !== '' ? $pubkey : null,
             requireSignedCore: $requireSignedCore,
+            cache: $cache,
         );
 
         $router = new Router();

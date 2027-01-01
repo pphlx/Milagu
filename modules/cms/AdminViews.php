@@ -161,9 +161,15 @@ final class AdminViews
      * @param array<string, mixed> $user
      * @param list<string> $releases
      * @param list<string> $pendingMigrations
+     * @param list<array<string, mixed>> $releaseDetails
      */
-    public static function releases(array $user, string $csrf, array $releases, ?string $activeRelease, array $pendingMigrations = []): string
+    public static function releases(array $user, string $csrf, array $releases, ?string $activeRelease, array $pendingMigrations = [], array $releaseDetails = []): string
     {
+        if ($releaseDetails === [] && $releases !== []) {
+            foreach ($releases as $rel) {
+                $releaseDetails[] = ['id' => $rel, 'commit' => '', 'sha256' => '', 'deployedAt' => '', 'migrations' => []];
+            }
+        }
         return self::render('releases', [
             'pageTitle' => 'Releases — Milagu',
             'activeNav' => 'releases',
@@ -171,6 +177,7 @@ final class AdminViews
             'user' => $user,
             'csrf' => $csrf,
             'releases' => $releases,
+            'releaseDetails' => $releaseDetails,
             'activeRelease' => $activeRelease,
             'pendingMigrations' => $pendingMigrations,
         ]);

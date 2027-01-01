@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Milagu\Core\Http;
 
+use Milagu\Core\Content\StaticCache;
 use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Db\Database;
 use Milagu\Core\Db\Migrator;
@@ -32,6 +33,7 @@ final class DeployReceiver
         private readonly ?string $backupDir = null,
         private readonly ?string $trustedPublicKey = null,
         private readonly bool $requireSignedCore = false,
+        private readonly ?StaticCache $cache = null,
     ) {
     }
 
@@ -211,8 +213,23 @@ final class DeployReceiver
                 }
             }
 
+            $deployedAt = gmdate('c');
+            $releaseMeta = [
+                'releaseId' => $releaseId,
+                'commit' => $commit,
+                'sha256' => $actualSha,
+                'deployedAt' => $deployedAt,
+                'migrations' => $appliedMigrations,
+            ];
+            @file_put_contents(
+                $targetDir . '/release.json',
+                (string) json_encode($releaseMeta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n",
+                LOCK_EX
+            );
+
             $this->writeAtomicPointer($releaseId);
             $activated = true;
+            $this->cache?->flush();
             $this->pruneOldReleases();
 
             $this->audit->record('deploy', 'deploy.activated', $releaseId, [
@@ -225,6 +242,7 @@ final class DeployReceiver
                 'ok' => true,
                 'releaseId' => $releaseId,
                 'sha256' => $actualSha,
+                'deployedAt' => $deployedAt,
                 'migrationsApplied' => $appliedMigrations,
             ]);
         } finally {
@@ -245,6 +263,7 @@ final class DeployReceiver
             return false;
         }
         $this->writeAtomicPointer($releaseId);
+        $this->cache?->flush();
         $this->audit->record($actor, 'deploy.rollback', $releaseId);
         return true;
     }
@@ -259,8 +278,18 @@ final class DeployReceiver
         return is_string($val) && $val !== '' ? $val : null;
     }
 
-    /** @return list<string> */
+    /** @return list<string> Release IDs sorted newest-first chronologically. */
     public function listReleases(): array
+    {
+        return array_column($this->listReleaseDetails(), 'id');
+    }
+
+    /**
+     * Returns full release metadata sorted newest-first chronologically.
+     *
+     * @return list<array{id: string, commit: string, sha256: string, deployedAt: string, migrations: list<string>, sortTs: int}>
+     */
+    public function listReleaseDetails(): array
     {
         if (!is_dir($this->releasesDir)) {
             return [];
@@ -271,11 +300,36 @@ final class DeployReceiver
                 continue;
             }
             $dir = $this->releasesDir . '/' . $entry;
-            if (is_dir($dir) && !is_file($dir . '/.expired')) {
-                $items[] = $entry;
+            if (!is_dir($dir) || is_file($dir . '/.expired')) {
+                continue;
             }
+            $meta = [];
+            $metaFile = $dir . '/release.json';
+            if (is_file($metaFile)) {
+                $decoded = json_decode((string) file_get_contents($metaFile), true);
+                if (is_array($decoded)) {
+                    $meta = $decoded;
+                }
+            }
+            $deployedAt = is_string($meta['deployedAt'] ?? null) && $meta['deployedAt'] !== ''
+                ? $meta['deployedAt']
+                : gmdate('c', (int) (@filemtime($dir) ?: 0));
+            $sortTs = strtotime($deployedAt) ?: (int) (@filemtime($dir) ?: 0);
+            $items[] = [
+                'id' => $entry,
+                'commit' => is_string($meta['commit'] ?? null) ? $meta['commit'] : '',
+                'sha256' => is_string($meta['sha256'] ?? null) ? $meta['sha256'] : '',
+                'deployedAt' => $deployedAt,
+                'migrations' => is_array($meta['migrations'] ?? null) ? array_values(array_map('strval', $meta['migrations'])) : [],
+                'sortTs' => $sortTs,
+            ];
         }
-        rsort($items);
+        usort($items, static function (array $a, array $b): int {
+            if ($a['sortTs'] !== $b['sortTs']) {
+                return $b['sortTs'] <=> $a['sortTs'];
+            }
+            return strnatcasecmp($b['id'], $a['id']);
+        });
         return $items;
     }
 

@@ -809,7 +809,8 @@ final class CmsModule
                 $pending = [];
             }
         }
-        return Response::html(AdminViews::releases($user, Csrf::token(), $this->deploy->listReleases(), $this->deploy->activeRelease(), $pending));
+        $details = $this->deploy->listReleaseDetails();
+        return Response::html(AdminViews::releases($user, Csrf::token(), array_column($details, 'id'), $this->deploy->activeRelease(), $pending, $details));
     }
 
     private function handleRunMigrations(Request $request): Response
