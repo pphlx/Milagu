@@ -57,10 +57,15 @@ jobs:
               emptyOutDir: true,
               assetsDir: '',
               assetsInlineLimit: 0,
-              lib: {
-                entry: './entry.js',
-                formats: ['es'],
-                fileName: () => 'php-wasm.js',
+              rollupOptions: {
+                input: './entry.js',
+                preserveEntrySignatures: 'strict',
+                output: {
+                  format: 'es',
+                  entryFileNames: 'php-wasm.js',
+                  chunkFileNames: '[name]-[hash].js',
+                  assetFileNames: '[name]-[hash][extname]',
+                },
               },
             },
           });
