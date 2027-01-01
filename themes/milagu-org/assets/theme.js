@@ -141,4 +141,131 @@
       io.observe(loadMoreBtn);
     }
   }
+
+  // YouTube-style hover-to-play muted preview + unmute speaker toggle on /watch (strict CSP safe)
+  if (streamFeed) {
+    let activeCard = null;
+    let activeVideo = null;
+    let activeTimer = 0;
+
+    const stopPreview = (card) => {
+      if (activeTimer) {
+        clearTimeout(activeTimer);
+        activeTimer = 0;
+      }
+      if (!card) return;
+      const thumb = card.querySelector('.ms-thumb[data-ms-preview-url]');
+      const muteBtn = card.querySelector('[data-ms-mute]');
+      const prog = card.querySelector('[data-ms-prog]');
+      const progBar = card.querySelector('[data-ms-prog-bar]');
+      const video = card.querySelector('.ms-preview-video');
+      if (thumb) thumb.classList.remove('is-playing');
+      if (muteBtn) {
+        muteBtn.hidden = true;
+        muteBtn.classList.remove('is-unmuted');
+        muteBtn.setAttribute('aria-pressed', 'false');
+        muteBtn.setAttribute('aria-label', 'Unmute preview');
+      }
+      if (prog) prog.hidden = true;
+      if (progBar) progBar.style.width = '0%';
+      if (video) {
+        try { video.pause(); } catch (_) {}
+        video.removeAttribute('src');
+        try { video.load(); } catch (_) {}
+        video.remove();
+      }
+      if (activeCard === card) {
+        activeCard = null;
+        activeVideo = null;
+      }
+    };
+
+    const startPreview = (card) => {
+      const thumb = card.querySelector('.ms-thumb[data-ms-preview-url]');
+      if (!thumb) return;
+      const src = thumb.getAttribute('data-ms-preview-url') || '';
+      if (!src) return;
+      if (activeCard && activeCard !== card) stopPreview(activeCard);
+
+      const muteBtn = thumb.querySelector('[data-ms-mute]');
+      const prog = thumb.querySelector('[data-ms-prog]');
+      const progBar = thumb.querySelector('[data-ms-prog-bar]');
+
+      let video = thumb.querySelector('.ms-preview-video');
+      if (!video) {
+        video = document.createElement('video');
+        video.className = 'ms-preview-video';
+        video.playsInline = true;
+        video.loop = true;
+        video.muted = true;
+        video.defaultMuted = true;
+        video.preload = 'metadata';
+        video.setAttribute('playsinline', '');
+        video.setAttribute('muted', '');
+        thumb.appendChild(video);
+      }
+
+      video.addEventListener('playing', () => {
+        if (activeCard !== card) return;
+        thumb.classList.add('is-playing');
+        if (muteBtn) muteBtn.hidden = false;
+        if (prog) prog.hidden = false;
+      });
+
+      video.addEventListener('timeupdate', () => {
+        if (activeCard !== card || !progBar || !video.duration) return;
+        const pct = Math.min(100, Math.max(0, (video.currentTime / video.duration) * 100));
+        progBar.style.width = `${pct.toFixed(1)}%`;
+      });
+
+      activeCard = card;
+      activeVideo = video;
+      video.src = src;
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => { stopPreview(card); });
+      }
+    };
+
+    streamFeed.addEventListener('pointerover', (e) => {
+      if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+      const card = e.target.closest('[data-ms-card]');
+      if (!card || !streamFeed.contains(card)) return;
+      if (e.relatedTarget && card.contains(e.relatedTarget)) return;
+      if (!card.querySelector('.ms-thumb[data-ms-preview-url]')) return;
+      if (activeTimer) clearTimeout(activeTimer);
+      activeTimer = window.setTimeout(() => { startPreview(card); }, 180);
+    });
+
+    streamFeed.addEventListener('pointerout', (e) => {
+      const card = e.target.closest('[data-ms-card]');
+      if (!card) return;
+      if (e.relatedTarget && card.contains(e.relatedTarget)) return;
+      if (activeTimer) {
+        clearTimeout(activeTimer);
+        activeTimer = 0;
+      }
+      if (activeCard === card) stopPreview(card);
+    });
+
+    streamFeed.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ms-mute]');
+      if (!btn || !streamFeed.contains(btn)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const card = btn.closest('[data-ms-card]');
+      if (!card || card !== activeCard || !activeVideo) return;
+      const nextMuted = !activeVideo.muted;
+      activeVideo.muted = nextMuted;
+      btn.classList.toggle('is-unmuted', !nextMuted);
+      btn.setAttribute('aria-pressed', nextMuted ? 'false' : 'true');
+      btn.setAttribute('aria-label', nextMuted ? 'Unmute preview' : 'Mute preview');
+      const p = activeVideo.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && activeCard) stopPreview(activeCard);
+    });
+  }
 })();

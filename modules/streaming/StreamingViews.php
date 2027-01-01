@@ -92,7 +92,7 @@ final class StreamingViews
         return '<style>
 .ms-app{display:grid;grid-template-columns:76px minmax(0,1fr);gap:22px;width:100%;max-width:none;margin:0;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
 .ms-app a,.ms-wrap a{text-decoration:none}
-.ms-app a.ms-card,.ms-wrap a.ms-next-item,.ms-app a.ms-chip,.ms-app a.ms-rail-btn{color:#0f172a}
+.ms-app a.ms-card,.ms-wrap a.ms-next-item,.ms-app a.ms-chip,.ms-app a.ms-rail-btn,.ms-app a.ms-title-link{color:#0f172a}
 .ms-app a.ms-chip.active,.ms-wrap a.ms-sub-btn{color:#fff}
 .ms-side{position:sticky;top:76px;align-self:start;display:flex;flex-direction:column;gap:4px}
 .ms-rail-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:12px 4px;border-radius:12px;font-size:10.5px;font-weight:600;color:#334155;transition:background .12s ease}
@@ -109,10 +109,23 @@ final class StreamingViews
 .ms-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 18px}
 .ms-card{display:flex;flex-direction:column;transition:transform .14s ease}
 .ms-thumb{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#0f172a}
+.ms-thumb-link{position:absolute;inset:0;display:block;z-index:1}
 .ms-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;transition:transform .24s ease}
 .ms-card:hover .ms-thumb img{transform:scale(1.03)}
-.ms-dur{position:absolute;z-index:2;right:8px;bottom:8px;background:rgba(2,6,23,.84);color:#fff;font-size:11.5px;font-weight:700;padding:2px 6px;border-radius:5px;font-variant-numeric:tabular-nums}
-.ms-tag{position:absolute;z-index:2;left:8px;bottom:8px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:rgba(194,65,12,.92);color:#fff}
+.ms-preview-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;z-index:2;opacity:0;pointer-events:none;transition:opacity .22s ease;background:#020617}
+.ms-thumb.is-playing .ms-preview-video{opacity:1}
+.ms-mute-btn{position:absolute;top:10px;right:10px;z-index:4;width:34px;height:34px;padding:0;border:0;border-radius:999px;background:rgba(2,6,23,.78);color:#fff;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(4px);transition:background .12s ease,transform .12s ease}
+.ms-mute-btn:hover{background:rgba(2,6,23,.94);transform:scale(1.06)}
+.ms-mute-btn[hidden]{display:none}
+.ms-mute-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ms-mute-btn .ic-on,.ms-mute-btn.is-unmuted .ic-off{display:none}
+.ms-mute-btn.is-unmuted .ic-on{display:block}
+.ms-prog{position:absolute;left:0;right:0;bottom:0;height:3px;z-index:4;background:rgba(255,255,255,.28);pointer-events:none}
+.ms-prog[hidden]{display:none}
+.ms-prog-bar{display:block;height:100%;width:0%;background:#ef4444;transition:width .1s linear}
+.ms-dur{position:absolute;z-index:3;right:8px;bottom:8px;background:rgba(2,6,23,.84);color:#fff;font-size:11.5px;font-weight:700;padding:2px 6px;border-radius:5px;font-variant-numeric:tabular-nums;pointer-events:none;transition:opacity .16s ease}
+.ms-thumb.is-playing .ms-dur{opacity:0}
+.ms-tag{position:absolute;z-index:3;left:8px;bottom:8px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:rgba(194,65,12,.92);color:#fff;pointer-events:none}
 .ms-meta-row{display:flex;gap:11px;padding-top:11px;align-items:flex-start}
 .ms-avatar{width:36px;height:36px;border-radius:999px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;flex-shrink:0}
 .ms-title{margin:0 0 4px;font-size:15px;font-weight:700;line-height:1.34;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -187,17 +200,31 @@ final class StreamingViews
             $slug = (string) ($v['slug'] ?? '');
             $dur = self::fmtDuration((int) ($v['duration_sec'] ?? 0));
             $poster = (string) ($v['poster_url'] ?? '');
-            $html .= '<a class="ms-card" href="/watch/' . self::e($slug) . '">'
-                . '<div class="ms-thumb" style="background:' . self::coverPalette($slug) . '">'
+            $streamUrl = trim((string) ($v['stream_url'] ?? ''));
+            $canPreview = $kind === 'video' && $mode === 'free' && preg_match('#^https://#i', $streamUrl) === 1;
+            $previewAttr = $canPreview ? ' data-ms-preview-url="' . self::e($streamUrl) . '"' : '';
+            $href = '/watch/' . self::e($slug);
+
+            $html .= '<article class="ms-card" data-ms-card>'
+                . '<div class="ms-thumb" style="background:' . self::coverPalette($slug) . '"' . $previewAttr . '>'
+                . '<a class="ms-thumb-link" href="' . $href . '" aria-label="Watch ' . self::e($v['title']) . '">'
                 . ($poster !== '' ? '<img src="' . self::e($poster) . '" alt="' . self::e($v['title']) . '" loading="lazy">' : '')
+                . '</a>'
+                . ($canPreview
+                    ? '<button type="button" class="ms-mute-btn" data-ms-mute aria-label="Unmute preview" aria-pressed="false" hidden>'
+                        . '<svg class="ic-off" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+                        . '<svg class="ic-on" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+                        . '</button>'
+                        . '<div class="ms-prog" data-ms-prog hidden><span class="ms-prog-bar" data-ms-prog-bar></span></div>'
+                    : '')
                 . ($mode !== 'free' ? '<span class="ms-tag">' . self::e(ucfirst($mode)) . '</span>' : '')
                 . '<span class="ms-dur">' . self::e($dur) . '</span>'
                 . '</div>'
                 . '<div class="ms-meta-row">'
                 . '<div class="ms-avatar">M</div>'
-                . '<div><h3 class="ms-title">' . self::e($v['title']) . '</h3>'
+                . '<div><h3 class="ms-title"><a class="ms-title-link" href="' . $href . '">' . self::e($v['title']) . '</a></h3>'
                 . '<p class="ms-sub">Milagu Originals &middot; ' . self::e(self::fmtViews((int) ($v['view_count'] ?? 0))) . ' &middot; ' . self::e(ucfirst($kind)) . '</p></div>'
-                . '</div></a>';
+                . '</div></article>';
         }
         return $html;
     }

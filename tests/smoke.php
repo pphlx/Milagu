@@ -1352,6 +1352,9 @@ $cId = $sRepo->addComment((int) $vRow['id'], 'Ada', 'Great walkthrough!');
 assertTrue($cId > 0 && $sRepo->likeComment((int) $vRow['id'], $cId), 'Streaming comments support creating and liking');
 $strPlayerHtml = \Milagu\Modules\Streaming\StreamingViews::player($vRow, true, $signedUrl, $sRepo->listVideos('published', 5), $sRepo->listComments((int) $vRow['id'], 10), 'csrf-tok');
 assertTrue(str_contains($strPlayerHtml, 'Great walkthrough!') && !preg_match('/<script(?![^>]*\bsrc=)/i', $strPlayerHtml) && !preg_match('/\bon[a-z]+\s*=/i', $strPlayerHtml), 'Streaming player comments render cleanly under strict CSP');
+$sRepo->saveVideo(['slug' => 'free-hover-demo', 'title' => 'Free Hover Demo', 'stream_url' => 'https://cdn.example.com/free.mp4', 'access_mode' => 'free']);
+$strFeedHtml = \Milagu\Modules\Streaming\StreamingViews::catalog($sRepo->listVideos('published', 10));
+assertTrue(str_contains($strFeedHtml, 'data-ms-preview-url="https://cdn.example.com/free.mp4"') && !str_contains($strFeedHtml, 'https://cdn.example.com/vip.m3u8') && !preg_match('/\bon[a-z]+\s*=/i', $strFeedHtml), 'Streaming hover preview exposes only free https streams under strict CSP');
 
 // 32. Phase 5: Child-theme overrides, Apps sidebar nav, local-time releases & Live v1.0 category badges
 $ovThemes = $tmpDir . '/ov_themes';
