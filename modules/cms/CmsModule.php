@@ -214,6 +214,7 @@ final class CmsModule implements ModuleInterface
         $router->get('/sitemap.xml', fn (Request $r): Response => $this->renderSitemap($r));
         $router->get('/robots.txt', fn (Request $r): Response => $this->renderRobots($r));
         $router->get('/_preview', fn (Request $r): Response => $this->renderPreview($r));
+        $router->post('/newsletter/subscribe', fn (Request $r): Response => $this->handleNewsletterSubscribe($r));
 
         // Lightweight Admin routes (no drag-and-drop builder)
         $router->get('/admin/login', fn (Request $r): Response => Response::html(AdminViews::login(Csrf::token())));
@@ -264,9 +265,10 @@ final class CmsModule implements ModuleInterface
     {
         $themeSlug = $this->repo->activeTheme();
         $cacheKey = "{$themeSlug}:{$layout}:{$slug}";
+        $sessionCsrf = htmlspecialchars(Csrf::token(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $cached = $this->cache->get($cacheKey);
         if ($cached !== null) {
-            return Response::html($cached, 200, ['X-Milagu-Cache' => 'HIT']);
+            return Response::html(str_replace('__MILAGU_CSRF__', $sessionCsrf, $cached), 200, ['X-Milagu-Cache' => 'HIT']);
         }
 
         $item = $this->repo->findBySlug($slug, false);
@@ -283,7 +285,7 @@ final class CmsModule implements ModuleInterface
         $blocksHtml = $this->themes->renderBlocks($themeSlug, $item['blocks'] ?? [], $ctx);
         $html = $this->themes->render($themeSlug, $layout, $ctx, $blocksHtml);
 
-        $this->cache->put($cacheKey, $html);
+        $this->cache->put($cacheKey, str_replace($sessionCsrf, '__MILAGU_CSRF__', $html));
         return Response::html($html, 200, ['X-Milagu-Cache' => 'MISS']);
     }
 
@@ -306,7 +308,91 @@ final class CmsModule implements ModuleInterface
         $item['related'] = $this->repo->findRelatedPosts($slug, $title, 3);
         $words = str_word_count(strip_tags((string) ($item['html'] ?? '')));
         $item['read_minutes'] = max(1, (int) ceil($words / 220));
+        $item['author_name'] = $this->resolvePublicAuthorName((int) ($item['id'] ?? 0));
         return $item;
+    }
+
+    /**
+     * Resolves a public display name for the post author without ever exposing email addresses.
+     */
+    private function resolvePublicAuthorName(int $contentId): string
+    {
+        $siteName = $this->repo->getSetting('site_name', 'Milagu');
+        $fallback = $siteName . ' Team';
+        if ($contentId <= 0) {
+            return $fallback;
+        }
+        $revs = $this->repo->listRevisions($contentId);
+        $rawAuthor = trim((string) ($revs[0]['author'] ?? ''));
+        if ($rawAuthor === '' || str_starts_with($rawAuthor, 'agent:')) {
+            return $fallback;
+        }
+        if (str_contains($rawAuthor, '@')) {
+            foreach ($this->auth->listUsers() as $u) {
+                if (strcasecmp((string) ($u['email'] ?? ''), $rawAuthor) === 0) {
+                    $name = trim((string) ($u['name'] ?? ''));
+                    if ($name !== '' && !str_contains($name, '@')) {
+                        return $name;
+                    }
+                }
+            }
+            return $fallback;
+        }
+        return $rawAuthor;
+    }
+
+    /**
+     * Handles newsletter signups safely (CSRF + honeypot + rate limit, stored outside public_html/).
+     */
+    private function handleNewsletterSubscribe(Request $request): Response
+    {
+        if (!$this->limiter->allow('newsletter:' . $request->clientIp($this->trustedProxies), 10, 300)) {
+            return $this->renderSimpleNotice('Too many requests', 'Please wait a few minutes and try again.', 429);
+        }
+        if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return $this->renderSimpleNotice('Invalid session', 'Please go back, reload the page, and try again.', 403);
+        }
+        // Silent honeypot drop for spam bots.
+        if (trim((string) ($request->body['website'] ?? '')) !== '') {
+            return $this->renderSimpleNotice('Subscribed', 'Thanks for subscribing to updates.', 200);
+        }
+        $email = strtolower(trim((string) ($request->body['email'] ?? '')));
+        if ($email === '' || strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return $this->renderSimpleNotice('Invalid email', 'Please enter a valid email address and try again.', 422);
+        }
+
+        $storeFile = dirname($this->migrationsDir !== '' ? dirname(dirname($this->migrationsDir)) : dirname(__DIR__, 2)) . '/site/storage/newsletter.jsonl';
+        // Prefer the runtime storage directory derived from the cache path (outside public_html/).
+        if ($this->appUrl !== '' || defined('MILAGU_ROOT')) {
+            $root = defined('MILAGU_ROOT') ? (string) MILAGU_ROOT : dirname($storeFile, 3);
+            $storeFile = rtrim($root, '\\/') . '/site/storage/newsletter.jsonl';
+        }
+        $dir = dirname($storeFile);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+        $line = json_encode([
+            'email' => $email,
+            'source' => substr(trim((string) ($request->body['source'] ?? 'blog')), 0, 120),
+            'created_at' => gmdate('c'),
+        ], JSON_UNESCAPED_SLASHES);
+        if ($line !== false) {
+            @file_put_contents($storeFile, $line . "\n", FILE_APPEND | LOCK_EX);
+            @chmod($storeFile, 0600);
+        }
+        $this->audit->record('public', 'newsletter.subscribed', hash('sha256', $email));
+        return $this->renderSimpleNotice('You are subscribed', 'Thanks for joining! We will only send useful product updates and engineering posts.', 200);
+    }
+
+    private function renderSimpleNotice(string $title, string $message, int $status): Response
+    {
+        $themeSlug = $this->repo->activeTheme();
+        $html = '<p>' . htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
+            . '<p><a href="/blog">&larr; Back to Engineering Blog</a></p>';
+        $ctx = $this->buildContext($themeSlug, ['title' => $title, 'html' => $html, 'blocks' => []], []);
+        return Response::html($this->themes->render($themeSlug, 'page', $ctx), $status, [
+            'X-Robots-Tag' => 'noindex, nofollow',
+        ]);
     }
 
     private function renderSearch(Request $request): Response

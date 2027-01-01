@@ -2,10 +2,13 @@
 declare(strict_types=1);
 /** @var \Milagu\Core\Contract\ViewContext $ctx */
 /** @var string $blocksHtml */
-$prev = is_array($ctx->page['prev'] ?? null) ? $ctx->page['prev'] : null;
-$next = is_array($ctx->page['next'] ?? null) ? $ctx->page['next'] : null;
 $related = is_array($ctx->page['related'] ?? null) ? $ctx->page['related'] : [];
 $readMinutes = (int) ($ctx->page['read_minutes'] ?? 0);
+$authorName = trim((string) ($ctx->page['author_name'] ?? ''));
+if ($authorName === '' || str_contains($authorName, '@')) {
+    $authorName = (string) ($ctx->site['name'] ?? 'Milagu') . ' Team';
+}
+$authorInitial = strtoupper(substr($authorName, 0, 1));
 $leftLinks = $ctx->menu('sidebar_left');
 $rightLinks = $ctx->menu('sidebar_right');
 $ctaUrl = !empty($rightLinks[0]['url']) ? $ctx->safeUrl((string) $rightLinks[0]['url']) : '/docs';
@@ -43,7 +46,9 @@ $ctaUrl = !empty($rightLinks[0]['url']) ? $ctx->safeUrl((string) $rightLinks[0][
             <p class="mg-post-excerpt"><?= $ctx->e($ctx->page['excerpt']) ?></p>
           <?php endif; ?>
           <div class="mg-post-meta">
+            <span><?= $ctx->e($authorName) ?></span>
             <?php if (!empty($ctx->page['published_at'])): ?>
+              <span aria-hidden="true">&middot;</span>
               <span><?= $ctx->e(substr((string) $ctx->page['published_at'], 0, 10)) ?></span>
             <?php endif; ?>
             <?php if ($readMinutes > 0): ?>
@@ -57,28 +62,21 @@ $ctaUrl = !empty($rightLinks[0]['url']) ? $ctx->safeUrl((string) $rightLinks[0][
 
         <div class="mg-prose" data-mg-article-body><?= (string) ($ctx->page['html'] ?? '') ?></div>
 
-        <?php if ($prev !== null || $next !== null): ?>
-          <nav class="mg-post-pager" aria-label="Previous and next articles">
-            <?php if ($prev !== null): ?>
-              <a class="mg-pager-card mg-pager-prev" href="/blog/<?= $ctx->e($prev['slug'] ?? '') ?>">
-                <span class="mg-pager-dir">&larr; Previous</span>
-                <span class="mg-pager-title"><?= $ctx->e($prev['title'] ?? '') ?></span>
-              </a>
-            <?php else: ?>
-              <span></span>
-            <?php endif; ?>
+        <!-- Author Card -->
+        <section class="mg-author-card" aria-label="Post author">
+          <div class="mg-author-avatar" aria-hidden="true"><?= $ctx->e($authorInitial) ?></div>
+          <div class="mg-author-body">
+            <span class="mg-author-label">Post by</span>
+            <strong class="mg-author-name"><?= $ctx->e($authorName) ?></strong>
+            <p class="mg-author-bio">
+              Writing about fast, modular PHP applications, security architecture, and practical self-hosting on <?= $ctx->e($ctx->site['name'] ?? 'Milagu') ?>.
+            </p>
+          </div>
+        </section>
 
-            <?php if ($next !== null): ?>
-              <a class="mg-pager-card mg-pager-next" href="/blog/<?= $ctx->e($next['slug'] ?? '') ?>">
-                <span class="mg-pager-dir">Next &rarr;</span>
-                <span class="mg-pager-title"><?= $ctx->e($next['title'] ?? '') ?></span>
-              </a>
-            <?php endif; ?>
-          </nav>
-        <?php endif; ?>
-
+        <!-- Relevant / Related Reads -->
         <?php if (!empty($related)): ?>
-          <section class="mg-related" aria-label="Relevant articles">
+          <section class="mg-related" aria-label="Keep learning">
             <div class="mg-related-head">
               <h2>Keep reading</h2>
               <a href="<?= $ctx->e($ctx->routes['blog'] ?? '/blog') ?>">Browse all &rarr;</a>
@@ -98,6 +96,21 @@ $ctaUrl = !empty($rightLinks[0]['url']) ? $ctx->safeUrl((string) $rightLinks[0][
             </div>
           </section>
         <?php endif; ?>
+
+        <!-- Newsletter Signup Card -->
+        <section class="mg-newsletter-card" id="newsletter" aria-label="Newsletter signup">
+          <div>
+            <h2>Get new posts in your inbox</h2>
+            <p>Practical guides on building fast PHP web apps, security updates, and Milagu releases. Zero spam.</p>
+          </div>
+          <form class="mg-newsletter-form" method="post" action="/newsletter/subscribe">
+            <input type="hidden" name="_csrf" value="<?= $ctx->e($ctx->csrf) ?>">
+            <input type="hidden" name="source" value="<?= $ctx->e((string) ($ctx->page['slug'] ?? 'blog')) ?>">
+            <input type="text" name="website" value="" tabindex="-1" autocomplete="off" class="mg-hp" aria-hidden="true">
+            <input type="email" name="email" placeholder="you@example.com" required aria-label="Email address">
+            <button class="mg-btn mg-btn-highlight" type="submit">Subscribe</button>
+          </form>
+        </section>
       </article>
 
       <!-- Right Sticky Rail: Configurable Offer/CTA + Quick Links + Ad Slot -->

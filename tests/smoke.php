@@ -1144,6 +1144,7 @@ $postPage['prev'] = $adj['prev'];
 $postPage['next'] = $adj['next'];
 $postPage['related'] = $rel;
 $postPage['read_minutes'] = 2;
+$postPage['author_name'] = 'Milagu Team';
 $postCtx = new \Milagu\Core\Contract\ViewContext(
     ['name' => 'Milagu', 'tagline' => 'Modular PHP', 'version' => '1.0.0'],
     $themes->resolveTokens('milagu-org'),
@@ -1156,7 +1157,7 @@ $postCtx = new \Milagu\Core\Contract\ViewContext(
     $postPage,
     [],
     null,
-    '',
+    'csrf-tok',
     ['home' => '/', 'blog' => '/blog'],
     ['css' => ['/theme-assets/milagu-org/theme.css'], 'js' => ['/theme-assets/milagu-org/theme.js']],
     'milagu-org',
@@ -1167,12 +1168,15 @@ assertTrue(
     && str_contains($postHtml, 'mg-rail-left')
     && str_contains($postHtml, 'mg-rail-right')
     && str_contains($postHtml, 'data-slot="sidebar_right_ad"')
-    && str_contains($postHtml, '/blog/seo-post-1')
-    && str_contains($postHtml, '/blog/seo-post-3')
+    && !str_contains($postHtml, 'mg-post-pager')
+    && str_contains($postHtml, 'mg-author-card')
+    && str_contains($postHtml, 'Milagu Team')
+    && !str_contains($postHtml, 'owner@example.com')
+    && str_contains($postHtml, '/newsletter/subscribe')
     && str_contains($postHtml, 'Keep reading')
     && !preg_match('/<script(?![^>]*\bsrc=)/i', $postHtml)
     && !preg_match('/\bon[a-z]+\s*=/i', $postHtml),
-    '3-column post layout renders TOC, rails, ad slot, prev/next, related posts and passes strict CSP'
+    '3-column post layout renders TOC, rails, ad slot, author card (no email leak), related posts, newsletter form and passes strict CSP'
 );
 
 // 27. Phase 4a Commerce module: Contract v1, isolated DB migration, dynamic scopes, atomic checkout & EventBus
