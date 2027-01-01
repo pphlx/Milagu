@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("CLI only.\n");
+}
+
 /**
  * Generates core/core-manifest.json containing SHA-256 hashes of every file in core/,
  * signed with Post-Quantum Cryptography (default: NIST FIPS 204 ML-DSA-65 via ext-openssl).

@@ -248,7 +248,7 @@ final class BundleImporter
             if ($hasJsonl) {
                 $stream = $zip->getStream('data/items.jsonl');
                 if (is_resource($stream)) {
-                    while (($line = fgets($stream)) !== false) {
+                    while (($line = fgets($stream, 4_194_304)) !== false) {
                         $line = trim($line);
                         if ($line === '') {
                             continue;

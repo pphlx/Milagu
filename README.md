@@ -17,12 +17,23 @@
 - **Agent-First Control Plane:** Schema-validated semantic blocks, revisioned drafts, preview URLs, rollback, and scoped REST/OpenAPI + MCP endpoints — works with any AI agent.
 - **Zero-cPanel Git Deploys:** Push to GitHub → CI compiles AOT → signed HTTPS payload hits `/_milagu/deploy` → atomic release swap with 1-click rollback.
 
+## Deployment
+
+Milagu runs on **shared hosting**, **VPS (Nginx/Apache/Caddy + PHP-FPM)**, **Docker**, and **Traefik v3**:
+
+- **Shared Hosting (zero-CLI):** Upload repo files, point document root to `public/`, open `/install`, and copy [`.github/workflows/deploy.example.yml`](.github/workflows/deploy.example.yml) for signed atomic deploys.
+- **Docker (standalone):** Run `docker compose up -d --build` using [`Dockerfile`](Dockerfile) + [`docker-compose.yml`](docker-compose.yml) (PHP `8.5` + Apache + MySQL `8.4` + named volumes for `site/` and `releases/`), then open `http://127.0.0.1:8080/install`.
+- **Docker + Traefik v3 (auto HTTPS / Let's Encrypt):** Use [`docker-compose.traefik.yml`](docker-compose.traefik.yml) + [`docs/traefik.yml.example`](docs/traefik.yml.example). Set `MILAGU_DOMAIN`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, and `TRUSTED_PROXIES`.
+- **VPS (Nginx + PHP-FPM):** Use [`docs/nginx.conf.example`](docs/nginx.conf.example).
+
 ## Documentation
 
 - [Core v1 Specification](docs/SPEC.md)
 - [`theme.json` JSON Schema (Contract v1)](docs/theme.schema.json)
 - [Example Root Manifest](milagu.manifest.example.json)
+- [Nginx Production Config Example](docs/nginx.conf.example)
+- [Traefik v3 Static Config Example](docs/traefik.yml.example)
 
 ## Status
 
-Specification locked for **v1.0**. Core runtime implementation is next (starting with the `cms` proving module).
+**v1.0** — Core runtime, `cms` proving module, PPHLX-compiled Admin UI, PQC `ML-DSA-65` manifest signing, and Docker/Traefik/Nginx deployment configs are ready for live dogfooding on [milagu.org](https://milagu.org).

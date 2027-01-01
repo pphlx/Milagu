@@ -774,4 +774,28 @@ $envComplexFile = $tmpDir . '/complex.env';
 file_put_contents($envComplexFile, "DB_PASS={$qComplex}\n");
 assertTrue(\Milagu\Core\Env::load($envComplexFile)->get('DB_PASS') === $complexPass, 'Env::load single-pass unescape preserves literal backslash-quote');
 
+// 24m. DeployReceiver strict signing rejects archive omitting core/core-manifest.json
+$strictDeploy = new \Milagu\Core\Http\DeployReceiver($tmpDir . '/releases_strict', $secret, 5, $audit, false, null, null, null, true);
+$noCoreZip = $tmpDir . '/nocore_rel.zip';
+$ncr = new ZipArchive();
+$ncr->open($noCoreZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$ncr->addFromString('themes/sneaky/theme.json', '{}');
+$ncr->close();
+$ncrBytes = (string) file_get_contents($noCoreZip);
+$ncrPayload = (string) json_encode([
+    'releaseId' => 'r-nocore-strict',
+    'commit' => 'cafebabe',
+    'sha256' => hash('sha256', $ncrBytes),
+    'archiveBase64' => base64_encode($ncrBytes),
+]);
+$ncrTs = (string) time();
+$ncrNonce = 'nonce-nocore-1';
+$ncrSig = hash_hmac('sha256', "{$ncrTs}.{$ncrNonce}.{$ncrPayload}", $secret);
+$ncrRes = $strictDeploy->handle(new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], $ncrPayload, [
+    'x-milagu-signature-256' => 'sha256=' . $ncrSig,
+    'x-milagu-timestamp' => $ncrTs,
+    'x-milagu-nonce' => $ncrNonce,
+], '127.0.0.1'));
+assertTrue($ncrRes->status === 422 && !is_dir($tmpDir . '/releases_strict/r-nocore-strict'), 'DeployReceiver strict mode rejects archive omitting core-manifest.json and cleans up');
+
 echo "ALL SMOKE TESTS PASSED\n";

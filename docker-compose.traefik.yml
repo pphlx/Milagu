@@ -1,0 +1,92 @@
+# Milagu — Production Docker Compose Stack with Traefik v3 (Auto HTTPS / Let's Encrypt)
+#
+# Prerequisites:
+#   1. A running Traefik v3 reverse proxy attached to the external `traefik` Docker network
+#      (see docs/traefik.yml.example if you need a minimal Traefik v3 setup).
+#   2. DNS A/AAAA record for your domain pointing to this server.
+#   3. Set environment variables (or place them in `.env` next to this file):
+#        MILAGU_DOMAIN=milagu.org
+#        MYSQL_PASSWORD=<strong-random-password>
+#        MYSQL_ROOT_PASSWORD=<strong-random-root-password>
+#        TRAEFIK_CERT_RESOLVER=letsencrypt
+#        TRUSTED_PROXIES=<traefik-container-ip>
+#
+# Start:
+#   docker network create traefik   # once, if not already created
+#   docker compose -f docker-compose.traefik.yml up -d --build
+#   Open https://milagu.org/install   (DB Host: `db`, Port: `3306`)
+#
+# Fresh reset during development:
+#   docker compose -f docker-compose.traefik.yml down -v
+#   docker compose -f docker-compose.traefik.yml up -d --build
+
+services:
+  milagu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_URL: https://${MILAGU_DOMAIN:-milagu.org}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      REQUIRE_SIGNED_CORE: ${REQUIRE_SIGNED_CORE:-false}
+    volumes:
+      - milagu_site:/var/www/html/site
+      - milagu_releases:/var/www/html/releases
+    networks:
+      - traefik
+      - internal
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+
+      # HTTP -> HTTPS redirect
+      - "traefik.http.routers.milagu-http.rule=Host(`${MILAGU_DOMAIN:-milagu.org}`)"
+      - "traefik.http.routers.milagu-http.entrypoints=web"
+      - "traefik.http.routers.milagu-http.middlewares=milagu-https-redirect"
+      - "traefik.http.middlewares.milagu-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.milagu-https-redirect.redirectscheme.permanent=true"
+
+      # HTTPS router with automatic Let's Encrypt TLS
+      - "traefik.http.routers.milagu.rule=Host(`${MILAGU_DOMAIN:-milagu.org}`)"
+      - "traefik.http.routers.milagu.entrypoints=websecure"
+      - "traefik.http.routers.milagu.tls=true"
+      - "traefik.http.routers.milagu.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.routers.milagu.service=milagu"
+      - "traefik.http.services.milagu.loadbalancer.server.port=80"
+
+      # Allow 34 MB request bodies for /_milagu/deploy signed release uploads
+      - "traefik.http.middlewares.milagu-body-limit.buffering.maxRequestBodyBytes=35651584"
+      - "traefik.http.routers.milagu.middlewares=milagu-body-limit"
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-milagu_prod}
+      MYSQL_USER: ${MYSQL_USER:-milagu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+    volumes:
+      - milagu_mysql:/var/lib/mysql
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  traefik:
+    external: true
+  internal:
+    internal: true
+
+volumes:
+  milagu_site:
+  milagu_releases:
+  milagu_mysql:

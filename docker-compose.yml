@@ -1,0 +1,50 @@
+# Milagu — Standalone Docker Compose Stack (PHP 8.5 + Apache + MySQL 8.4)
+#
+# Quick start:
+#   cp .env.example .env    # or export MYSQL_PASSWORD / MYSQL_ROOT_PASSWORD
+#   docker compose up -d --build
+#   Open http://127.0.0.1:8080/install
+#
+# Fresh reset during development:
+#   docker compose down -v && docker compose up -d --build
+
+services:
+  milagu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Bound to localhost by default; put Nginx/Caddy/Traefik in front for public TLS.
+      - "127.0.0.1:${MILAGU_HTTP_PORT:-8080}:80"
+    environment:
+      APP_URL: ${APP_URL:-http://127.0.0.1:8080}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      REQUIRE_SIGNED_CORE: ${REQUIRE_SIGNED_CORE:-false}
+    volumes:
+      - milagu_site:/var/www/html/site
+      - milagu_releases:/var/www/html/releases
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-milagu_prod}
+      MYSQL_USER: ${MYSQL_USER:-milagu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me-strong-password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root-password}
+    volumes:
+      - milagu_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  milagu_site:
+  milagu_releases:
+  milagu_mysql:

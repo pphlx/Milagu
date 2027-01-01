@@ -53,11 +53,11 @@ final class Auth
         if ($user === null) {
             self::$dummyHash ??= self::hashPassword('milagu-timing-equalizer');
             password_verify($password, self::$dummyHash);
-            $this->audit->record($email, 'auth.login_failed');
+            $this->audit->record(mb_substr(trim($email), 0, 254), 'auth.login_failed');
             return null;
         }
         if (!password_verify($password, (string) $user['password_hash'])) {
-            $this->audit->record($email, 'auth.login_failed');
+            $this->audit->record(mb_substr(trim($email), 0, 254), 'auth.login_failed');
             return null;
         }
 
@@ -216,6 +216,9 @@ final class Auth
             return false;
         }
         $this->db->execute('UPDATE users SET password_hash = ? WHERE id = ?', [self::hashPassword($newPassword), $userId]);
+        if (session_status() === PHP_SESSION_ACTIVE && (int) ($_SESSION['_milagu_user_id'] ?? 0) === $userId) {
+            session_regenerate_id(true);
+        }
         $this->audit->record($actor, 'auth.password_changed', (string) $userId);
         return true;
     }

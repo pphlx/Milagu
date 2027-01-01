@@ -1,0 +1,39 @@
+# Minimal Traefik v3 Static Configuration Example for Milagu
+#
+# Usage with Docker:
+#   docker network create traefik
+#   docker run -d --name traefik --restart unless-stopped \
+#     --network traefik \
+#     -p 80:80 -p 443:443 \
+#     -v /var/run/docker.sock:/var/run/docker.sock:ro \
+#     -v ./traefik.yml:/etc/traefik/traefik.yml:ro \
+#     -v traefik_acme:/letsencrypt \
+#     traefik:v3.8.3
+#
+# Then start Milagu with:
+#   docker compose -f docker-compose.traefik.yml up -d --build
+#
+# Find Traefik's container IP for TRUSTED_PROXIES (real visitor IPs in rate limits):
+#   docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' traefik
+
+api:
+  dashboard: false
+
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+
+providers:
+  docker:
+    exposedByDefault: false
+    network: traefik
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: you@example.com
+      storage: /letsencrypt/acme.json
+      httpChallenge:
+        entryPoint: web

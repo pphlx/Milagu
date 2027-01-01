@@ -150,19 +150,28 @@ final class DeployReceiver
             $zip->close();
 
             // Optionally verify incoming release core integrity & PQC signature before activation.
-            if (($this->requireSignedCore || ($this->trustedPublicKey !== null && trim($this->trustedPublicKey) !== '')) && is_dir($targetDir . '/core')) {
-                $incomingChecker = new IntegrityChecker(
-                    $targetDir . '/core',
-                    $this->trustedPublicKey,
-                    $this->requireSignedCore,
-                );
-                $incomingStatus = $incomingChecker->verify();
-                if (!$incomingStatus['valid']) {
-                    $this->audit->record('deploy', 'deploy.signature_rejected', $releaseId, ['reason' => $incomingStatus['message']]);
+            // In strict mode (REQUIRE_SIGNED_CORE=true), reject archives that omit core/ or core-manifest.json.
+            if ($this->requireSignedCore || ($this->trustedPublicKey !== null && trim($this->trustedPublicKey) !== '')) {
+                if ($this->requireSignedCore && !is_file($targetDir . '/core/core-manifest.json')) {
+                    $this->audit->record('deploy', 'deploy.signature_rejected', $releaseId, ['reason' => 'Missing core/core-manifest.json under REQUIRE_SIGNED_CORE=true']);
                     return Response::json([
-                        'error' => 'Incoming release failed core signature verification.',
-                        'details' => [$incomingStatus['message']],
+                        'error' => 'Incoming release must include a signed core/core-manifest.json (REQUIRE_SIGNED_CORE=true).',
                     ], 422);
+                }
+                if (is_dir($targetDir . '/core')) {
+                    $incomingChecker = new IntegrityChecker(
+                        $targetDir . '/core',
+                        $this->trustedPublicKey,
+                        $this->requireSignedCore,
+                    );
+                    $incomingStatus = $incomingChecker->verify();
+                    if (!$incomingStatus['valid']) {
+                        $this->audit->record('deploy', 'deploy.signature_rejected', $releaseId, ['reason' => $incomingStatus['message']]);
+                        return Response::json([
+                            'error' => 'Incoming release failed core signature verification.',
+                            'details' => [$incomingStatus['message']],
+                        ], 422);
+                    }
                 }
             }
 
