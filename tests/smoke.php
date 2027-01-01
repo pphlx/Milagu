@@ -1292,4 +1292,26 @@ assertTrue($p2['progressPct'] === 100 && $p2['newlyCompletedCourse'] && $p2['cer
 $lmsAdminHtml = \Milagu\Modules\Lms\LmsViews::admin($lmsRepo->listCourses(null), $lmsRepo->listEnrollments(10), 'csrf-tok');
 assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $lmsAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $lmsAdminHtml), 'LMS admin view passes strict CSP');
 
+// 30. Phase 4c Billing module: Contract v1, isolated DB migration, invoice token & EventBus -> LMS unlock
+assertTrue(\Milagu\Core\Module\ModuleLoader::validateManifestFile($root . '/modules/billing/module.json', '1.0.0') === [], 'modules/billing/module.json passes Contract v1 validation');
+$bilDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$bilMig = new Migrator($bilDb, $tmpDir . '/bil_bk');
+assertTrue($bilMig->migrateFor('billing', $root . '/modules/billing/migrations') === ['001_billing_init'], 'Billing migration applies cleanly on isolated track');
+assertTrue($bilMig->migrateFor('lms', $root . '/modules/lms/migrations') === ['001_lms_init'], 'LMS migration coexists cleanly alongside Billing on 1 DB');
+$bRepo = new \Milagu\Modules\Billing\BillingRepository($bilDb);
+$lRepo2 = new \Milagu\Modules\Lms\LmsRepository($bilDb);
+$c2 = $lRepo2->saveCourse(['slug' => 'pro-bundle', 'title' => 'Pro Bundle', 'access_mode' => 'paid', 'price_cents' => 9900]);
+$bRepo->savePlan(['slug' => 'pro-monthly', 'name' => 'Pro Monthly', 'price_cents' => 9900, 'billing_cycle' => 'monthly', 'course_slug' => 'pro-bundle']);
+$subOut = $bRepo->createSubscriptionInvoice('pro-monthly', 'vip@example.com', 'VIP User');
+$invNum = (string) ($subOut['invoice']['invoice_number'] ?? '');
+assertTrue($bRepo->findInvoiceWithToken($invNum, 'bad') === null && $bRepo->findInvoiceWithToken($invNum, $subOut['accessToken']) !== null, 'Billing protects invoice links with hashed access token');
+$bilBus = new \Milagu\Core\Events\EventBus($bilDb);
+$bilMod = new \Milagu\Modules\Billing\BillingModule($bRepo, $auth, $themes, $bilBus, $audit, new \Milagu\Core\Http\RateLimiter($tmpDir . '/bil_rl'), $mr);
+$lMod2 = new \Milagu\Modules\Lms\LmsModule($lRepo2, $auth, $themes, $bilBus, $audit, new \Milagu\Core\Http\RateLimiter($tmpDir . '/bil_l_rl'), $mr);
+$bilBus->subscribe('billing.invoice.paid', [$lMod2, 'onBillingInvoicePaid'], 'lms:billing');
+$bilMod->markPaidAndEmit($invNum);
+assertTrue($lRepo2->findEnrollment($c2, 'vip@example.com') !== null, 'Billing invoice.paid auto-enrolls learner in LMS via EventBus (zero SQL join)');
+$bilAdminHtml = \Milagu\Modules\Billing\BillingViews::admin($bRepo->listPlans(false), $bRepo->listInvoices(10), $bRepo->listTickets(10), 'csrf-tok');
+assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $bilAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $bilAdminHtml), 'Billing admin view passes strict CSP');
+
 echo "ALL SMOKE TESTS PASSED\n";

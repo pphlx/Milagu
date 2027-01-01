@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/module.schema.json",
+  "slug": "billing",
+  "name": "Billing & Client Portal",
+  "version": "1.0.0",
+  "description": "Clients, plans, recurring invoices, support tickets, provisioning events, and optional dedicated DB_BILLING_DSN isolation.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "billing",
+  "origin": "official",
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "entrypoint": {
+    "class": "Milagu\\Modules\\Billing\\BillingModule",
+    "file": "BillingModule.php"
+  },
+  "database": {
+    "tablePrefix": "billing_",
+    "migrationsDir": "migrations",
+    "pgSchema": "billing",
+    "envDsnKey": "DB_BILLING_DSN"
+  },
+  "permissions": [
+    "billing:read",
+    "billing:write"
+  ],
+  "adminNav": [
+    { "label": "Billing", "href": "/admin/billing", "group": "Apps", "order": 130 }
+  ],
+  "publicRoutes": [
+    { "method": "GET", "path": "/billing", "description": "Plans and client billing portal" },
+    { "method": "POST", "path": "/billing/subscribe", "description": "Subscribe to a plan and generate invoice" },
+    { "method": "GET", "path": "/billing/invoice/{number}", "description": "Signed invoice view" },
+    { "method": "POST", "path": "/billing/tickets", "description": "Submit a support ticket" }
+  ],
+  "themeSlots": {
+    "requiredLayouts": ["base", "page", "error"],
+    "optionalLayouts": ["portal"]
+  },
+  "events": {
+    "emits": [
+      { "name": "billing.invoice.created", "version": 1, "description": "Fired when a billing invoice is issued." },
+      { "name": "billing.invoice.paid", "version": 1, "description": "Fired when an invoice is paid (triggers provisioning / LMS / streaming unlocks)." }
+    ],
+    "listens": [
+      { "event": "commerce.order.paid", "handler": "Milagu\\Modules\\Billing\\BillingModule::onCommerceOrderPaid", "idempotent": true }
+    ]
+  },
+  "agentTools": [
+    { "name": "billing_list_plans", "scope": "billing:read", "method": "GET", "path": "/api/v1/agent/billing/plans", "description": "List billing plans." },
+    { "name": "billing_save_plan", "scope": "billing:write", "method": "POST", "path": "/api/v1/agent/billing/plans/save", "description": "Create or update a billing plan." },
+    { "name": "billing_list_invoices", "scope": "billing:read", "method": "GET", "path": "/api/v1/agent/billing/invoices", "description": "List recent invoices." },
+    { "name": "billing_mark_paid", "scope": "billing:write", "method": "POST", "path": "/api/v1/agent/billing/invoices/mark-paid", "description": "Mark an invoice paid and emit billing.invoice.paid." },
+    { "name": "billing_list_tickets", "scope": "billing:read", "method": "GET", "path": "/api/v1/agent/billing/tickets", "description": "List client support tickets." }
+  ]
+}

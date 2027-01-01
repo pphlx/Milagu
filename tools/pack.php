@@ -42,6 +42,7 @@ $include = [
     'modules/cms/views',
     'modules/commerce',
     'modules/lms',
+    'modules/billing',
     'public',
     'themes',
     'tools',

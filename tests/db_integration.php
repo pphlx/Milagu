@@ -89,4 +89,14 @@ $en = $lmsRepo->enroll($cid, 'student@milagu.org', 'ci');
 $prog = $lmsRepo->completeLesson($en['id'], $cid, $lid, 'student@milagu.org');
 assertDb($prog['progressPct'] === 100 && $prog['certificateCode'] !== null, "LMS completion & certificate generation works on {$db->driver}");
 
+// Billing module isolated migration + invoice payment check
+$bilMigDir = $root . '/modules/billing/migrations';
+$bilRan = $migrator->migrateFor('billing', $bilMigDir);
+assertDb(count($bilRan) === 1 && $migrator->pendingFor('billing', $bilMigDir) === [], "Billing migration ran cleanly on {$db->driver}");
+$bilRepo = new \Milagu\Modules\Billing\BillingRepository($db);
+$bilRepo->savePlan(['slug' => 'ci-pro', 'name' => 'CI Pro', 'price_cents' => 2900, 'billing_cycle' => 'monthly', 'course_slug' => 'ci-php-101']);
+$sub = $bilRepo->createSubscriptionInvoice('ci-pro', 'client@milagu.org', 'CI Client');
+$paid = $bilRepo->markInvoicePaid((string) $sub['invoice']['invoice_number']);
+assertDb($paid['newlyPaid'] && ($paid['invoice']['status'] ?? '') === 'paid', "Billing invoice creation & markPaid works on {$db->driver}");
+
 echo "ALL DB INTEGRATION TESTS PASSED ({$db->driver})\n";
