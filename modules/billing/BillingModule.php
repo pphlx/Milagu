@@ -103,7 +103,8 @@ final class BillingModule implements ModuleInterface
 
     private function renderPortal(): Response
     {
-        $notice = Flash::get('success') ?? '';
+        $flash = Flash::consume();
+        $notice = $flash !== null ? $flash['message'] : '';
         return $this->renderThemed('Billing Portal', BillingViews::portal($this->repo->listPlans(true), Csrf::token(), $notice));
     }
 
@@ -175,7 +176,8 @@ final class BillingModule implements ModuleInterface
         if ($user instanceof Response) {
             return $user;
         }
-        $flash = Flash::get('success') ?? Flash::get('error') ?? '';
+        $flashData = Flash::consume();
+        $flash = $flashData !== null ? $flashData['message'] : '';
         return Response::html(BillingViews::admin(
             $this->repo->listPlans(false),
             $this->repo->listInvoices(100),

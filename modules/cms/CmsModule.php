@@ -475,7 +475,11 @@ final class CmsModule implements ModuleInterface
         $xml .= "</urlset>\n";
 
         $this->cache->put($cacheKey, $xml);
-        return new Response($xml, 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'X-Milagu-Cache' => 'MISS']);
+        return new Response($xml, 200, [
+            'Content-Type' => 'application/xml; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=3600',
+            'X-Milagu-Cache' => 'MISS',
+        ]);
     }
 
     private function renderRobots(Request $request): Response
@@ -490,7 +494,10 @@ final class CmsModule implements ModuleInterface
             . "Disallow: /api/\n"
             . "Sitemap: {$base}/sitemap.xml\n";
 
-        return Response::text($txt, 200);
+        return new Response($txt, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=3600',
+        ]);
     }
 
     private function handlePreviewMarkdown(Request $request): Response
@@ -578,10 +585,31 @@ final class CmsModule implements ModuleInterface
             $js[] = '/theme-assets/' . $themeSlug . '/' . $name . '?v=' . $ver;
         }
 
+        $canonicalUrl = '';
+        if (is_array($page) && !empty($page['slug'])) {
+            $base = rtrim(trim($this->appUrl), '/');
+            if ($base !== '' && filter_var($base, FILTER_VALIDATE_URL) !== false) {
+                $pSlug = (string) $page['slug'];
+                if ($pSlug === 'home') {
+                    $canonicalUrl = $base . '/';
+                } elseif (($page['collection'] ?? '') === 'post') {
+                    $canonicalUrl = $base . '/blog/' . rawurlencode($pSlug);
+                } elseif ($pSlug === 'search') {
+                    $canonicalUrl = $base . '/search';
+                } else {
+                    $canonicalUrl = $base . '/' . rawurlencode($pSlug);
+                }
+            }
+        }
+        if (is_array($page) && $canonicalUrl !== '' && empty($page['canonical_url'])) {
+            $page['canonical_url'] = $canonicalUrl;
+        }
+
         return new ViewContext(
             site: [
                 'name' => $this->repo->getSetting('site_name', 'Milagu Site'),
                 'tagline' => $this->repo->getSetting('site_tagline', ''),
+                'url' => rtrim(trim($this->appUrl), '/'),
                 'version' => App::VERSION,
                 'newsletter_enabled' => $this->audience === null || $this->audience->isEnabled(),
             ],

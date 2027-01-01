@@ -84,7 +84,8 @@ final class CommerceModule implements ModuleInterface
 
     private function renderCatalog(Request $request): Response
     {
-        $notice = Flash::get('success') ?? '';
+        $flash = Flash::consume();
+        $notice = $flash !== null ? $flash['message'] : '';
         $html = CommerceViews::catalog($this->repo->listProducts('active'), Csrf::token(), $notice);
         return $this->renderThemed('Shop', $html, 'catalog');
     }
@@ -102,7 +103,8 @@ final class CommerceModule implements ModuleInterface
     private function renderCart(Request $request): Response
     {
         $cart = $this->repo->getCart($this->cartToken());
-        $notice = Flash::get('error') ?? '';
+        $flash = Flash::consume();
+        $notice = $flash !== null ? $flash['message'] : '';
         return $this->renderThemed('Shopping Cart', CommerceViews::cart($cart, Csrf::token(), $notice), 'cart');
     }
 
@@ -139,7 +141,8 @@ final class CommerceModule implements ModuleInterface
     private function renderCheckout(Request $request): Response
     {
         $cart = $this->repo->getCart($this->cartToken());
-        $error = Flash::get('error') ?? '';
+        $flash = Flash::consume();
+        $error = $flash !== null ? $flash['message'] : '';
         return $this->renderThemed('Checkout', CommerceViews::checkout($cart, Csrf::token(), $error), 'checkout');
     }
 
@@ -200,7 +203,8 @@ final class CommerceModule implements ModuleInterface
         if ($user instanceof Response) {
             return $user;
         }
-        $flash = Flash::get('success') ?? Flash::get('error') ?? '';
+        $flashData = Flash::consume();
+        $flash = $flashData !== null ? $flashData['message'] : '';
         return Response::html(CommerceViews::admin(
             $this->repo->listProducts(null),
             $this->repo->listOrders(50),

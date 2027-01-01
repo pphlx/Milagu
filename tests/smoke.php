@@ -1382,4 +1382,57 @@ assertTrue(
 $homeV5 = $themes->render('milagu-org', 'home', $flagshipCtx, '');
 assertTrue(!str_contains($homeV5, 'Module Roadmap · Phase 4'), 'milagu-org homepage marks all 5 categories Live in v1.0');
 
+// 33. Regression tests: all 4 module admin routes render HTTP 200 (zero Flash::get crashes) + SEO meta/canonical tags
+$seoCtx = new \Milagu\Core\Contract\ViewContext(
+    ['name' => 'Milagu', 'tagline' => '', 'version' => '1.0.0'],
+    $themes->resolveTokens('milagu-org'),
+    ['header' => [], 'footer' => []],
+    ['title' => 'Milagu', 'slug' => 'home', 'canonical_url' => 'https://milagu.org/', 'html' => '', 'blocks' => []],
+    [],
+    null,
+    '',
+    ['home' => '/', 'blog' => '/blog'],
+    ['css' => ['/theme-assets/milagu-org/theme.css'], 'js' => ['/theme-assets/milagu-org/theme.js']],
+    'milagu-org',
+);
+$seoHtml = $themes->render('milagu-org', 'home', $seoCtx, '');
+assertTrue(
+    str_contains($seoHtml, '<meta name="description" content="')
+    && str_contains($seoHtml, '<meta name="robots" content="index, follow">')
+    && str_contains($seoHtml, '<link rel="canonical" href="https://milagu.org/">')
+    && str_contains($seoHtml, 'property="og:title"')
+    && str_contains($seoHtml, 'name="twitter:card"'),
+    'milagu-org emits guaranteed description, robots, canonical, Open Graph and Twitter meta tags'
+);
+
+// Dispatch real module admin & public routes with an authenticated admin session
+$savedSession = $_SESSION ?? [];
+$modEnv = \Milagu\Core\Env::fromArray(['APP_ENV' => 'test', 'DB_DRIVER' => 'sqlite', 'DB_SQLITE_PATH' => ':memory:']);
+$modUser = $allDb->fetchOne('SELECT id FROM users WHERE role = ? LIMIT 1', ['admin']);
+if ($modUser === null) {
+    $allDb->execute('INSERT INTO users (email, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?)', ['adm@milagu.org', 'x', 'Admin', 'admin', gmdate('c')]);
+    $modUserId = (int) $allDb->lastInsertId();
+} else {
+    $modUserId = (int) $modUser['id'];
+}
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    @session_start();
+}
+$_SESSION['_milagu_user_id'] = $modUserId;
+$modRouter = new \Milagu\Core\Http\Router();
+$modAuth = new \Milagu\Core\Auth\Auth($allDb, $audit);
+$modCtx2 = new \Milagu\Core\Module\ModuleContext(
+    '1.0.0', $tmpDir, $root, $modEnv, $modRouter,
+    new \Milagu\Core\Db\DatabaseRegistry($allDb, $modEnv, $tmpDir),
+    $allMig, $allBus, $modAuth, $themes, $ti, $checker, $deploy, $media, $audit,
+    new \Milagu\Core\Http\RateLimiter($tmpDir . '/mod_rl2'), $metaCache, 'prev-secret', 'https://milagu.org', [], $mr, $audMgr
+);
+$modLoader = new \Milagu\Core\Module\ModuleLoader($root . '/modules', '1.0.0');
+$modLoader->bootModules($modCtx2, false, ['commerce', 'lms', 'billing', 'streaming']);
+foreach (['/admin/commerce', '/admin/lms', '/admin/billing', '/admin/streaming', '/shop', '/courses', '/billing', '/watch'] as $path) {
+    $res = $modRouter->dispatch(new \Milagu\Core\Http\Request('GET', $path, [], [], '', [], '127.0.0.1'));
+    assertTrue($res !== null && $res->status === 200, "Route {$path} dispatches cleanly with HTTP 200");
+}
+$_SESSION = $savedSession;
+
 echo "ALL SMOKE TESTS PASSED\n";

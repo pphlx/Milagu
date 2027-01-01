@@ -144,7 +144,8 @@ final class StreamingModule implements ModuleInterface
         if ($user instanceof Response) {
             return $user;
         }
-        $flash = Flash::get('success') ?? Flash::get('error') ?? '';
+        $flashData = Flash::consume();
+        $flash = $flashData !== null ? $flashData['message'] : '';
         return Response::html(StreamingViews::admin($this->repo->listVideos(null), $this->repo->listEntitlements(100), Csrf::token(), $flash));
     }
 

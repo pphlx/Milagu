@@ -146,7 +146,8 @@ final class LmsModule implements ModuleInterface
         $en = $email !== '' ? $this->repo->findEnrollment((int) $course['id'], $email) : null;
         $completed = $en !== null ? $this->repo->completedLessonIds((int) $en['id']) : [];
         $descHtml = Markdown::render((string) ($course['description_md'] ?? ''));
-        $notice = Flash::get('success') ?? '';
+        $flash = Flash::consume();
+        $notice = $flash !== null ? $flash['message'] : '';
         return $this->renderThemed((string) $course['title'], LmsViews::course($course, $descHtml, $en !== null, $completed, Csrf::token(), $notice), 'course');
     }
 
@@ -194,7 +195,8 @@ final class LmsModule implements ModuleInterface
         $completed = $en !== null ? $this->repo->completedLessonIds((int) $en['id']) : [];
         $prev = $idx > 0 ? $lessons[$idx - 1] : null;
         $next = $idx < count($lessons) - 1 ? $lessons[$idx + 1] : null;
-        $notice = Flash::get('success') ?? '';
+        $flash = Flash::consume();
+        $notice = $flash !== null ? $flash['message'] : '';
         $bodyHtml = Markdown::render((string) ($lesson['body_md'] ?? ''));
 
         return $this->renderThemed(
@@ -254,7 +256,8 @@ final class LmsModule implements ModuleInterface
         if ($user instanceof Response) {
             return $user;
         }
-        $flash = Flash::get('success') ?? Flash::get('error') ?? '';
+        $flashData = Flash::consume();
+        $flash = $flashData !== null ? $flashData['message'] : '';
         return Response::html(LmsViews::admin($this->repo->listCourses(null), $this->repo->listEnrollments(100), Csrf::token(), $flash));
     }
 
