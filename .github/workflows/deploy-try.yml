@@ -44,17 +44,19 @@ jobs:
         if: steps.guard.outputs.configured == 'true'
         run: |
           mkdir -p /tmp/try-build build-try/vendor
-          npm --prefix /tmp/try-build install --no-save @php-wasm/universal @php-wasm/web-8-4 fflate vite
+          npm --prefix /tmp/try-build install --no-save @php-wasm/universal @php-wasm/web-8-4 fflate vite@6
           cp try/src/php-wasm-entry.js /tmp/try-build/entry.js
           cat > /tmp/try-build/vite.config.mjs <<'EOF'
           import { defineConfig } from 'vite';
           export default defineConfig({
             base: '/vendor/',
+            assetsInclude: ['**/*.wasm', '**/*.so', '**/*.data'],
             build: {
               target: 'es2022',
               outDir: 'out',
               emptyOutDir: true,
               assetsDir: '',
+              assetsInlineLimit: 0,
               lib: {
                 entry: './entry.js',
                 formats: ['es'],
