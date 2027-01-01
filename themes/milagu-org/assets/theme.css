@@ -139,7 +139,8 @@ a {
 .mg-nav-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .mg-search {
@@ -201,6 +202,7 @@ a {
   padding: 0 14px;
   font-size: 13.5px;
   border-radius: 8px;
+  white-space: nowrap;
 }
 
 .mg-btn-primary {

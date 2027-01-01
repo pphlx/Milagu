@@ -1398,6 +1398,22 @@ assertTrue(
 );
 $homeV5 = $themes->render('milagu-org', 'home', $flagshipCtx, '');
 assertTrue(!str_contains($homeV5, 'Module Roadmap · Phase 4'), 'milagu-org homepage marks all 5 categories Live in v1.0');
+assertTrue(str_contains($homeV5, 'https://try.milagu.org/') && str_contains($homeV5, 'Try Live'), 'milagu-org shows Try Live CTAs on production site');
+
+$sandboxHomeCtx = new \Milagu\Core\Contract\ViewContext(
+    ['name' => 'Milagu Sandbox', 'tagline' => '', 'url' => 'https://try.milagu.org', 'version' => '1.0.0'],
+    $themes->resolveTokens('milagu-org'),
+    ['header' => [], 'footer' => []],
+    ['title' => 'Milagu Sandbox', 'slug' => 'home', 'html' => '', 'blocks' => []],
+    [],
+    null,
+    '',
+    ['home' => '/', 'blog' => '/blog'],
+    ['css' => ['/theme-assets/milagu-org/theme.css'], 'js' => ['/theme-assets/milagu-org/theme.js']],
+    'milagu-org',
+);
+$sandboxHomeHtml = $themes->render('milagu-org', 'home', $sandboxHomeCtx, '');
+assertTrue(!str_contains($sandboxHomeHtml, 'https://try.milagu.org/'), 'milagu-org hides self-referential Try Live links inside try.milagu.org');
 
 // 33. Regression tests: all 4 module admin routes render HTTP 200 (zero Flash::get crashes) + SEO meta/canonical tags
 $seoCtx = new \Milagu\Core\Contract\ViewContext(

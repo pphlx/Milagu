@@ -11,6 +11,9 @@
         </p>
         <div class="mg-hero-cta">
           <a class="mg-btn mg-btn-primary" href="/docs">Get Started &rarr;</a>
+          <?php if (!str_contains(strtolower((string) ($ctx->site['url'] ?? '')), 'try.milagu.org')): ?>
+            <a class="mg-btn mg-btn-highlight" href="https://try.milagu.org/" target="_blank" rel="noopener noreferrer">Try Live &#8599;</a>
+          <?php endif; ?>
           <a class="mg-btn mg-btn-secondary" href="https://github.com/pphlx/Milagu" target="_blank" rel="noopener noreferrer">View on GitHub</a>
         </div>
         <div class="mg-hero-meta">
@@ -311,6 +314,9 @@ DB_BILLING_DSN=mysql:host=billing-db;dbname=billing</code></pre>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:12px">
         <a class="mg-btn mg-btn-highlight" href="/docs">Read Quick Start &rarr;</a>
+        <?php if (!str_contains(strtolower((string) ($ctx->site['url'] ?? '')), 'try.milagu.org')): ?>
+          <a class="mg-btn mg-btn-primary" href="https://try.milagu.org/" target="_blank" rel="noopener noreferrer">Try Live Sandbox &#8599;</a>
+        <?php endif; ?>
         <a class="mg-btn mg-btn-secondary" href="/security">Security Architecture</a>
       </div>
     </div>

@@ -65,6 +65,9 @@
       </nav>
 
       <div class="mg-nav-actions">
+        <?php if (!str_contains(strtolower((string) ($ctx->site['url'] ?? '')), 'try.milagu.org')): ?>
+          <a class="mg-btn mg-btn-secondary mg-btn-sm mg-nav-cta" href="https://try.milagu.org/" target="_blank" rel="noopener noreferrer">Try Live</a>
+        <?php endif; ?>
         <a class="mg-btn mg-btn-primary mg-btn-sm mg-nav-cta" href="/docs">Get Milagu</a>
         <button class="mg-menu-toggle" type="button" data-mg-menu-toggle aria-expanded="false" aria-label="Toggle navigation">Menu</button>
       </div>
@@ -90,6 +93,9 @@
         <div>
           <h4>Platform</h4>
           <ul>
+            <?php if (!str_contains(strtolower((string) ($ctx->site['url'] ?? '')), 'try.milagu.org')): ?>
+              <li><a href="https://try.milagu.org/" target="_blank" rel="noopener noreferrer">Try Live Sandbox</a></li>
+            <?php endif; ?>
             <li><a href="/#categories">Modules &amp; Categories</a></li>
             <li><a href="/#agents">Two-Tier Agents</a></li>
             <li><a href="/#isolation">3-Layer DB Isolation</a></li>
