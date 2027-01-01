@@ -522,7 +522,6 @@ final class CmsRepository
             $menuId = (int) $this->db->lastInsertId();
             $this->db->execute('INSERT INTO menu_items (menu_id, label, url, sort_order) VALUES (?, ?, ?, ?)', [$menuId, 'Home', '/', 1]);
             $this->db->execute('INSERT INTO menu_items (menu_id, label, url, sort_order) VALUES (?, ?, ?, ?)', [$menuId, 'Blog', '/blog', 2]);
-            $this->db->execute('INSERT INTO menu_items (menu_id, label, url, sort_order) VALUES (?, ?, ?, ?)', [$menuId, 'Admin', '/admin', 3]);
         }
     }
 }

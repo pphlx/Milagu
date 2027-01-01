@@ -7,6 +7,5 @@
     <?php if (!empty($blockData['ctaLabel']) && !empty($blockData['ctaUrl'])): ?>
       <a class="mn-btn mn-btn-primary" href="<?= $ctx->safeUrl($blockData['ctaUrl']) ?>"><?= $ctx->e($blockData['ctaLabel']) ?> &rarr;</a>
     <?php endif; ?>
-    <a class="mn-btn mn-btn-ghost" href="<?= $ctx->e($ctx->routes['admin'] ?? '/admin') ?>">Open Admin</a>
   </div>
 </section>
