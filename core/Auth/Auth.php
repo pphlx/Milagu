@@ -23,10 +23,30 @@ final class Auth
         'rollback:run',
     ];
 
+    /** @var list<string> */
+    private array $extraScopes = [];
+
     public function __construct(
         private readonly Database $db,
         private readonly AuditLog $audit,
     ) {
+    }
+
+    /** Registers a module-owned Agent API scope (format '<module>:<action>'). */
+    public function registerScope(string $scope): void
+    {
+        if (preg_match('/^[a-z][a-z0-9_-]{1,31}:[a-z][a-z0-9_-]{1,31}$/', $scope) !== 1) {
+            return;
+        }
+        if (!in_array($scope, self::AGENT_SCOPES, true) && !in_array($scope, $this->extraScopes, true)) {
+            $this->extraScopes[] = $scope;
+        }
+    }
+
+    /** @return list<string> */
+    public function allAgentScopes(): array
+    {
+        return array_values(array_unique(array_merge(self::AGENT_SCOPES, $this->extraScopes)));
     }
 
     public static function hashPassword(string $password): string
@@ -119,7 +139,7 @@ final class Auth
      */
     public function issueAgentKey(string $label, array $scopes, ?string $expiresAt = null): array
     {
-        $validScopes = array_values(array_intersect($scopes, self::AGENT_SCOPES));
+        $validScopes = array_values(array_intersect($scopes, $this->allAgentScopes()));
         $token = 'mlg_' . bin2hex(random_bytes(24));
         $hash = hash('sha256', $token);
 

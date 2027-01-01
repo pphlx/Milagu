@@ -59,4 +59,23 @@ $auth = new \Milagu\Core\Auth\Auth($db, $audit);
 $uid = $auth->createUser('ci@milagu.org', 'StrongCiPass123!', 'CI Admin', 'admin');
 assertDb($uid > 0 && $auth->attemptLogin('ci@milagu.org', 'StrongCiPass123!') !== null, "Auth Argon2id round-trip works on {$db->driver}");
 
+// Commerce module isolated migration + atomic checkout check
+$comMigDir = $root . '/modules/commerce/migrations';
+$comRan = $migrator->migrateFor('commerce', $comMigDir);
+assertDb(count($comRan) === 1 && $migrator->pendingFor('commerce', $comMigDir) === [], "Commerce migration ran cleanly on {$db->driver}");
+$comRepo = new \Milagu\Modules\Commerce\CommerceRepository($db);
+$pid = $comRepo->saveProduct([
+    'slug' => 'ci-widget',
+    'title' => 'CI Widget',
+    'price_cents' => 1999,
+    'currency' => 'USD',
+    'stock_qty' => 5,
+    'track_stock' => true,
+    'product_type' => 'physical',
+]);
+$comRepo->addToCart('ci-cart-token-0001', 'ci-widget', 2);
+$orderRes = $comRepo->placeOrder('ci-cart-token-0001', 'Buyer One', 'buyer@milagu.org', '123 Main St', new \Milagu\Modules\Commerce\ManualOrderAdapter());
+$after = $comRepo->findProductBySlug('ci-widget');
+assertDb($pid > 0 && (int) ($orderRes['order']['total_cents'] ?? 0) === 3998 && (int) ($after['stock_qty'] ?? -1) === 3, "Commerce atomic checkout & stock decrement works on {$db->driver}");
+
 echo "ALL DB INTEGRATION TESTS PASSED ({$db->driver})\n";

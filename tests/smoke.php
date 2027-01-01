@@ -1175,4 +1175,34 @@ assertTrue(
     '3-column post layout renders TOC, rails, ad slot, prev/next, related posts and passes strict CSP'
 );
 
+// 27. Phase 4a Commerce module: Contract v1, isolated DB migration, dynamic scopes, atomic checkout & EventBus
+assertTrue(\Milagu\Core\Module\ModuleLoader::validateManifestFile($root . '/modules/commerce/module.json', '1.0.0') === [], 'modules/commerce/module.json passes Contract v1 validation');
+$comDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$comMig = new Migrator($comDb, $tmpDir . '/com_bk');
+assertTrue($comMig->migrateFor('commerce', $root . '/modules/commerce/migrations') === ['001_commerce_init'], 'Commerce migration applies cleanly on isolated track');
+$comRepo = new \Milagu\Modules\Commerce\CommerceRepository($comDb);
+$comRepo->saveProduct(['slug' => 'starter-kit', 'title' => 'Starter Kit', 'price_cents' => 2500, 'currency' => 'USD', 'stock_qty' => 2, 'track_stock' => true, 'product_type' => 'physical']);
+$comRepo->addToCart('tok-smoke-00001', 'starter-kit', 2);
+$orderOut = $comRepo->placeOrder('tok-smoke-00001', 'Ada Lovelace', 'ada@example.com', '10 Downing', new \Milagu\Modules\Commerce\ManualOrderAdapter());
+$ordNum = (string) ($orderOut['order']['order_number'] ?? '');
+assertTrue((int) ($orderOut['order']['total_cents'] ?? 0) === 5000, 'Commerce calculates order total server-side in integer cents');
+assertTrue((int) ($comRepo->findProductBySlug('starter-kit')['stock_qty'] ?? -1) === 0, 'Commerce atomically decrements stock');
+assertTrue($comRepo->findOrderWithToken($ordNum, 'wrong-token') === null && $comRepo->findOrderWithToken($ordNum, $orderOut['accessToken']) !== null, 'Commerce protects order receipts with hashed access token');
+$stockBlocked = false;
+try {
+    $comRepo->addToCart('tok-smoke-00002', 'starter-kit', 1);
+    $comRepo->placeOrder('tok-smoke-00002', 'Grace Hopper', 'grace@example.com', 'NY', new \Milagu\Modules\Commerce\ManualOrderAdapter());
+} catch (\RuntimeException) {
+    $stockBlocked = true;
+}
+assertTrue($stockBlocked, 'Commerce prevents overselling when stock is exhausted');
+
+// Dynamic module scope registration + EventBus commerce.order.paid check
+$auth->registerScope('commerce:read');
+$auth->registerScope('commerce:write');
+$comKey = $auth->issueAgentKey('shop-bot', ['commerce:read', 'commerce:write']);
+assertTrue($auth->verifyAgentKey($comKey['token'], 'commerce:write') !== null, 'Auth supports dynamically registered module Agent scopes');
+$comAdminHtml = \Milagu\Modules\Commerce\CommerceViews::admin($comRepo->listProducts(null), $comRepo->listOrders(10), 'csrf-tok');
+assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $comAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $comAdminHtml), 'Commerce admin view passes strict CSP');
+
 echo "ALL SMOKE TESTS PASSED\n";

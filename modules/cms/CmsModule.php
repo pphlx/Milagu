@@ -679,7 +679,7 @@ final class CmsModule implements ModuleInterface
             user: $user,
             csrf: Csrf::token(),
             keys: $this->auth->listAgentKeys(),
-            allScopes: Auth::AGENT_SCOPES,
+            allScopes: $this->auth->allAgentScopes(),
             newToken: $newToken,
         ));
     }

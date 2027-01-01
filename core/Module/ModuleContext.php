@@ -95,6 +95,7 @@ final class ModuleContext
         if ($permission !== '' && !in_array($permission, $this->permissions, true)) {
             $this->permissions[] = $permission;
         }
+        $this->auth->registerScope($permission);
     }
 
     /** @return list<array<string, mixed>> */

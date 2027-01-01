@@ -1,0 +1,57 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/module.schema.json",
+  "slug": "commerce",
+  "name": "Commerce & Shop",
+  "version": "1.0.0",
+  "description": "Products, variants, inventory, cart, checkout, orders, tax/shipping, and pluggable payment adapters.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "commerce",
+  "origin": "official",
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "entrypoint": {
+    "class": "Milagu\\Modules\\Commerce\\CommerceModule",
+    "file": "CommerceModule.php"
+  },
+  "database": {
+    "tablePrefix": "commerce_",
+    "migrationsDir": "migrations",
+    "pgSchema": "commerce",
+    "envDsnKey": "DB_COMMERCE_DSN"
+  },
+  "permissions": [
+    "commerce:read",
+    "commerce:write"
+  ],
+  "adminNav": [
+    { "label": "Commerce", "href": "/admin/commerce", "group": "Apps", "order": 110 }
+  ],
+  "publicRoutes": [
+    { "method": "GET", "path": "/shop", "description": "Product catalog" },
+    { "method": "GET", "path": "/shop/product/{slug}", "description": "Product details" },
+    { "method": "GET", "path": "/shop/cart", "description": "Shopping cart" },
+    { "method": "POST", "path": "/shop/cart/add", "description": "Add item to cart" },
+    { "method": "POST", "path": "/shop/cart/remove", "description": "Remove item from cart" },
+    { "method": "GET", "path": "/shop/checkout", "description": "Checkout form" },
+    { "method": "POST", "path": "/shop/checkout", "description": "Place order atomically" },
+    { "method": "GET", "path": "/shop/order/{number}", "description": "Signed order receipt" }
+  ],
+  "themeSlots": {
+    "requiredLayouts": ["base", "page", "error"],
+    "optionalLayouts": ["catalog", "product", "cart", "checkout"]
+  },
+  "events": {
+    "emits": [
+      { "name": "commerce.order.created", "version": 1, "description": "Fired when an order is placed." },
+      { "name": "commerce.order.paid", "version": 1, "description": "Fired when an order transitions to paid." }
+    ],
+    "listens": []
+  },
+  "agentTools": [
+    { "name": "commerce_list_products", "scope": "commerce:read", "method": "GET", "path": "/api/v1/agent/commerce/products", "description": "List products in the catalog." },
+    { "name": "commerce_save_product", "scope": "commerce:write", "method": "POST", "path": "/api/v1/agent/commerce/products/save", "description": "Create or update a product with integer-cent pricing." },
+    { "name": "commerce_list_orders", "scope": "commerce:read", "method": "GET", "path": "/api/v1/agent/commerce/orders", "description": "List recent orders." },
+    { "name": "commerce_update_order_status", "scope": "commerce:write", "method": "POST", "path": "/api/v1/agent/commerce/orders/status", "description": "Transition order status (emits commerce.order.paid when marked paid)." }
+  ]
+}
