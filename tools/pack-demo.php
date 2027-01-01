@@ -237,7 +237,17 @@ foreach ($sampleStreams as $idx => [$sSlug, $sTitle, $sSum, $sKind, $sAccess, $s
     ]);
     $vRow = $streaming->findBySlug($sSlug, true);
     if ($vRow !== null) {
-        $db->execute('UPDATE streaming_videos SET view_count = ? WHERE id = ?', [1240 + ($idx * 387), (int) $vRow['id']]);
+        $vid = (int) $vRow['id'];
+        $db->execute('UPDATE streaming_videos SET view_count = ? WHERE id = ?', [1240 + ($idx * 387), $vid]);
+        $seedComments = [
+            ['Priya Nair', '', 'Really clear breakdown. Splitting DB_STREAMING_DSN and DB_BILLING_DSN without rewriting queries is exactly what our team needed.', 24],
+            ['Marcus Lindholm', '', 'Tested this in the browser sandbox — clean HTML, zero Node runtime bloat, and strict CSP passes out of the box.', 18],
+            ['Arjun Mehta', '', 'How are you handling signed URL revocation if a viewer cancels mid-month? Short TTL (1 hour) keeps it super simple.', 11],
+            ['Milagu Team', 'Creator', 'Spot on — short HMAC-signed TTLs plus EventBus entitlement revocation keep edge caching fast and secure without database hits per video segment.', 32],
+        ];
+        foreach ($seedComments as [$cAuthor, $cRole, $cBody, $cLikes]) {
+            $streaming->addComment($vid, $cAuthor, $cBody, $cRole, $cLikes);
+        }
     }
 }
 

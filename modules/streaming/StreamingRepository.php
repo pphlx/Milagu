@@ -92,6 +92,48 @@ final class StreamingRepository
         $this->db->execute('UPDATE streaming_videos SET view_count = view_count + 1 WHERE id = ?', [$videoId]);
     }
 
+    /** @return list<array<string, mixed>> */
+    public function listComments(int $videoId, int $limit = 50): array
+    {
+        $limit = max(1, min(100, $limit));
+        return $this->db->fetchAll(
+            "SELECT id, video_id, author_name, author_role, body, likes_count, created_at
+             FROM streaming_comments
+             WHERE video_id = ?
+             ORDER BY id DESC
+             LIMIT {$limit}",
+            [$videoId]
+        );
+    }
+
+    public function addComment(int $videoId, string $authorName, string $body, string $authorRole = '', int $likesCount = 0): int
+    {
+        $author = substr(trim($authorName), 0, 120);
+        $text = substr(trim($body), 0, 2000);
+        if ($videoId <= 0 || $author === '' || $text === '') {
+            throw new RuntimeException('Name and comment text are required.');
+        }
+        $role = substr(trim($authorRole), 0, 40);
+        $likes = max(0, $likesCount);
+        $this->db->execute(
+            'INSERT INTO streaming_comments (video_id, author_name, author_role, body, likes_count, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)',
+            [$videoId, $author, $role, $text, $likes, gmdate('c')]
+        );
+        return (int) $this->db->lastInsertId();
+    }
+
+    public function likeComment(int $videoId, int $commentId): bool
+    {
+        if ($videoId <= 0 || $commentId <= 0) {
+            return false;
+        }
+        return $this->db->execute(
+            'UPDATE streaming_comments SET likes_count = likes_count + 1 WHERE id = ? AND video_id = ?',
+            [$commentId, $videoId]
+        ) > 0;
+    }
+
     /**
      * Idempotently grants a viewer entitlement to a gated video/audio stream.
      *

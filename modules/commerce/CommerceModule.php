@@ -64,6 +64,7 @@ final class CommerceModule implements ModuleInterface
         $router->get('/shop/product/{slug}', fn (Request $r): Response => $this->renderProduct((string) ($r->params['slug'] ?? '')));
         $router->get('/shop/cart', fn (Request $r): Response => $this->renderCart($r));
         $router->post('/shop/cart/add', fn (Request $r): Response => $this->handleAddToCart($r));
+        $router->post('/shop/cart/update', fn (Request $r): Response => $this->handleUpdateCartItem($r));
         $router->post('/shop/cart/remove', fn (Request $r): Response => $this->handleRemoveFromCart($r));
         $router->get('/shop/checkout', fn (Request $r): Response => $this->renderCheckout($r));
         $router->post('/shop/checkout', fn (Request $r): Response => $this->handleCheckout($r));
@@ -107,9 +108,15 @@ final class CommerceModule implements ModuleInterface
     private function renderCart(Request $request): Response
     {
         $cart = $this->repo->getCart($this->cartToken());
+        $inCartSlugs = array_map(static fn (array $i): string => (string) ($i['slug'] ?? ''), $cart['items']);
+        $suggested = array_values(array_filter(
+            $this->repo->listProducts('active'),
+            static fn (array $p): bool => !in_array((string) ($p['slug'] ?? ''), $inCartSlugs, true)
+        ));
         $flash = Flash::consume();
         $notice = $flash !== null ? $flash['message'] : '';
-        return $this->renderThemed('Shopping Cart', CommerceViews::cart($cart, Csrf::token(), $notice), 'cart');
+        $noticeType = $flash !== null ? $flash['type'] : 'success';
+        return $this->renderThemed('Shopping Cart', CommerceViews::cart($cart, Csrf::token(), $notice, array_slice($suggested, 0, 3), $noticeType), 'cart');
     }
 
     private function handleAddToCart(Request $request): Response
@@ -133,6 +140,20 @@ final class CommerceModule implements ModuleInterface
         return Response::redirect('/shop');
     }
 
+    private function handleUpdateCartItem(Request $request): Response
+    {
+        if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::text('Invalid CSRF token.', 403);
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        $qty = (int) ($request->body['qty'] ?? 1);
+        if ($id > 0) {
+            $this->repo->updateCartItemQty($this->cartToken(), $id, $qty);
+            Flash::set('success', $qty <= 0 ? 'Item removed from cart.' : 'Cart updated.');
+        }
+        return Response::redirect('/shop/cart');
+    }
+
     private function handleRemoveFromCart(Request $request): Response
     {
         if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
@@ -141,6 +162,7 @@ final class CommerceModule implements ModuleInterface
         $id = (int) ($request->body['id'] ?? 0);
         if ($id > 0) {
             $this->repo->removeCartItem($this->cartToken(), $id);
+            Flash::set('success', 'Item removed from cart.');
         }
         return Response::redirect('/shop/cart');
     }
@@ -150,7 +172,10 @@ final class CommerceModule implements ModuleInterface
         $cart = $this->repo->getCart($this->cartToken());
         $flash = Flash::consume();
         $error = $flash !== null ? $flash['message'] : '';
-        return $this->renderThemed('Checkout', CommerceViews::checkout($cart, Csrf::token(), $error), 'checkout');
+        $user = $this->auth->currentUser();
+        $defaultEmail = $user !== null ? (string) ($user['email'] ?? '') : '';
+        $defaultName = $user !== null ? (string) ($user['name'] ?? '') : '';
+        return $this->renderThemed('Checkout', CommerceViews::checkout($cart, Csrf::token(), $error, $defaultName, $defaultEmail), 'checkout');
     }
 
     private function handleCheckout(Request $request): Response

@@ -1208,6 +1208,16 @@ $comKey = $auth->issueAgentKey('shop-bot', ['commerce:read', 'commerce:write']);
 assertTrue($auth->verifyAgentKey($comKey['token'], 'commerce:write') !== null, 'Auth supports dynamically registered module Agent scopes');
 $comAdminHtml = \Milagu\Modules\Commerce\CommerceViews::admin($comRepo->listProducts(null), $comRepo->listOrders(10), 'csrf-tok');
 assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $comAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $comAdminHtml), 'Commerce admin view passes strict CSP');
+$comRepo->saveProduct(['slug' => 'cart-qty-item', 'title' => 'Cart Qty Item', 'price_cents' => 1500, 'currency' => 'USD', 'stock_qty' => 5, 'track_stock' => true, 'product_type' => 'digital']);
+$comRepo->addToCart('tok-qty-00001', 'cart-qty-item', 1);
+$qtyCart = $comRepo->getCart('tok-qty-00001');
+$comRepo->updateCartItemQty('tok-qty-00001', (int) $qtyCart['items'][0]['id'], 3);
+$qtyCart2 = $comRepo->getCart('tok-qty-00001');
+assertTrue((int) $qtyCart2['subtotal_cents'] === 4500, 'Commerce updateCartItemQty recalculates subtotal accurately');
+$comCartHtml = \Milagu\Modules\Commerce\CommerceViews::cart($qtyCart2, 'csrf-tok', '', $comRepo->listProducts('active'));
+$comCoHtml = \Milagu\Modules\Commerce\CommerceViews::checkout($qtyCart2, 'csrf-tok');
+assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $comCartHtml) && !preg_match('/\bon[a-z]+\s*=/i', $comCartHtml), 'Commerce cart view passes strict CSP');
+assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $comCoHtml) && !preg_match('/\bon[a-z]+\s*=/i', $comCoHtml), 'Commerce checkout view passes strict CSP');
 
 // 28. Unified MailRouter (multi-provider routing + CRLF guard) & AudienceManager (local + CSV + SSRF guard)
 $dirtyMsg = new \Milagu\Core\Mail\MailMessage("a@b.com\r\nBcc: evil@x.com", "Hello\nWorld", '<p>Hi</p>');
@@ -1322,7 +1332,7 @@ assertTrue(count($allMig->migrateFor('cms', $root . '/modules/cms/migrations')) 
 assertTrue($allMig->migrateFor('commerce', $root . '/modules/commerce/migrations') === ['001_commerce_init'], 'All-5 DB test: commerce migrates');
 assertTrue($allMig->migrateFor('lms', $root . '/modules/lms/migrations') === ['001_lms_init'], 'All-5 DB test: lms migrates');
 assertTrue($allMig->migrateFor('billing', $root . '/modules/billing/migrations') === ['001_billing_init'], 'All-5 DB test: billing migrates');
-assertTrue($allMig->migrateFor('streaming', $root . '/modules/streaming/migrations') === ['001_streaming_init'], 'All-5 DB test: streaming migrates');
+assertTrue($allMig->migrateFor('streaming', $root . '/modules/streaming/migrations') === ['001_streaming_init', '002_streaming_comments'], 'All-5 DB test: streaming migrates');
 
 $sRepo = new \Milagu\Modules\Streaming\StreamingRepository($allDb);
 $cdn = new \Milagu\Modules\Streaming\HlsCdnAdapter('stream-secret');
@@ -1338,6 +1348,10 @@ $allBus->emit('billing.invoice.paid', ['invoice_number' => 'INV-S1', 'customer_e
 assertTrue($sRepo->hasAccess($vRow, 'vip@example.com'), 'Streaming auto-grants access via billing.invoice.paid EventBus (zero SQL join)');
 $strAdminHtml = \Milagu\Modules\Streaming\StreamingViews::admin($sRepo->listVideos(null), $sRepo->listEntitlements(10), 'csrf-tok');
 assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $strAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $strAdminHtml), 'Streaming admin view passes strict CSP');
+$cId = $sRepo->addComment((int) $vRow['id'], 'Ada', 'Great walkthrough!');
+assertTrue($cId > 0 && $sRepo->likeComment((int) $vRow['id'], $cId), 'Streaming comments support creating and liking');
+$strPlayerHtml = \Milagu\Modules\Streaming\StreamingViews::player($vRow, true, $signedUrl, $sRepo->listVideos('published', 5), $sRepo->listComments((int) $vRow['id'], 10), 'csrf-tok');
+assertTrue(str_contains($strPlayerHtml, 'Great walkthrough!') && !preg_match('/<script(?![^>]*\bsrc=)/i', $strPlayerHtml) && !preg_match('/\bon[a-z]+\s*=/i', $strPlayerHtml), 'Streaming player comments render cleanly under strict CSP');
 
 // 32. Phase 5: Child-theme overrides, Apps sidebar nav, local-time releases & Live v1.0 category badges
 $ovThemes = $tmpDir . '/ov_themes';

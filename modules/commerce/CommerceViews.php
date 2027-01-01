@@ -254,51 +254,311 @@ final class CommerceViews
         return $html . '</div>';
     }
 
-    /** @param array{items: list<array<string, mixed>>, subtotal_cents: int, currency: string} $cart */
-    public static function cart(array $cart, string $csrf, string $notice = ''): string
+    /**
+     * Production-grade 2-column Shopping Cart with thumbnails, qty steppers, sticky summary & recommendations.
+     *
+     * @param array{items: list<array<string, mixed>>, subtotal_cents: int, currency: string} $cart
+     * @param list<array<string, mixed>> $suggestedProducts
+     */
+    public static function cart(array $cart, string $csrf, string $notice = '', array $suggestedProducts = [], string $noticeType = 'success'): string
     {
-        $html = '<p><a href="/shop">&larr; Continue Shopping</a></p>';
-        if ($notice !== '') {
-            $html .= '<p style="padding:12px 16px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px">' . self::e($notice) . '</p>';
-        }
-        if ($cart['items'] === []) {
-            return $html . '<p>Your cart is empty.</p>';
-        }
-        $html .= '<table style="width:100%;border-collapse:collapse;margin:16px 0">';
-        $html .= '<thead><tr style="border-bottom:1px solid #e2e8f0;text-align:left"><th>Item</th><th>Qty</th><th>Price</th><th>Total</th><th></th></tr></thead><tbody>';
+        $currency = (string) ($cart['currency'] ?? 'USD');
+        $subtotal = (int) ($cart['subtotal_cents'] ?? 0);
+        $itemCount = 0;
+        $hasPhysical = false;
         foreach ($cart['items'] as $ci) {
-            $html .= '<tr style="border-bottom:1px solid #f1f5f9">'
-                . '<td style="padding:10px 0">' . self::e($ci['title']) . '</td>'
-                . '<td>' . (int) $ci['qty'] . '</td>'
-                . '<td>' . self::e(CommerceRepository::formatMoney((int) $ci['unit_price_cents'], (string) $ci['currency'])) . '</td>'
-                . '<td><strong>' . self::e(CommerceRepository::formatMoney((int) $ci['line_total_cents'], (string) $ci['currency'])) . '</strong></td>'
-                . '<td style="text-align:right"><form method="post" action="/shop/cart/remove"><input type="hidden" name="_csrf" value="' . self::e($csrf) . '"><input type="hidden" name="id" value="' . (int) $ci['id'] . '"><button type="submit" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer">Remove</button></form></td>'
-                . '</tr>';
+            $itemCount += (int) ($ci['qty'] ?? 1);
+            if (($ci['product_type'] ?? 'digital') === 'physical') {
+                $hasPhysical = true;
+            }
         }
-        $html .= '</tbody></table>';
-        $html .= '<p style="font-size:18px"><strong>Subtotal: ' . self::e(CommerceRepository::formatMoney($cart['subtotal_cents'], $cart['currency'])) . '</strong></p>';
-        $html .= '<p><a href="/shop/checkout" style="display:inline-block;padding:10px 22px;border-radius:8px;background:#c2410c;color:#fff;font-weight:700;text-decoration:none">Proceed to Checkout &rarr;</a></p>';
-        return $html;
+
+        $html = '<style>
+.mck-wrap{max-width:1280px;margin:0 auto;padding:4px 0 56px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.mck-wrap a{text-decoration:none}
+.mck-crumb{display:flex;gap:8px;align-items:center;font-size:13px;color:#64748b;margin-bottom:18px;flex-wrap:wrap}
+.mck-crumb a{color:#475569;font-weight:500}
+.mck-crumb a:hover{color:#0f172a}
+.mck-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:22px}
+.mck-head h1{margin:0;font-size:30px;letter-spacing:-.025em;line-height:1.15}
+.mck-head-sub{font-size:14px;color:#64748b;font-weight:500}
+.mck-alert{padding:12px 16px;border-radius:10px;font-size:14px;margin:0 0 20px}
+.mck-alert.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.mck-alert.err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.mck-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:26px;align-items:start}
+.mck-items{display:grid;gap:14px}
+.mck-item{display:grid;grid-template-columns:132px minmax(0,1fr) auto;gap:18px;align-items:center;padding:18px;border:1px solid #e2e8f0;border-radius:16px;background:#fff;box-shadow:0 8px 24px -20px rgba(15,23,42,.35)}
+.mck-thumb{display:block;aspect-ratio:16/10;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;background:#f8fafc}
+.mck-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.mck-item-meta{min-width:0}
+.mck-badge{display:inline-flex;padding:3px 9px;border-radius:999px;background:#eef2ff;color:#3730a3;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
+.mck-item-title{margin:0 0 5px;font-size:17px;font-weight:800;line-height:1.25}
+.mck-item-title a{color:#0f172a}
+.mck-item-title a:hover{color:#c2410c}
+.mck-item-sub{margin:0 0 12px;font-size:13px;color:#047857;font-weight:600}
+.mck-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.mck-stepper{display:inline-flex;align-items:center;border:1px solid #cbd5e1;border-radius:9px;overflow:hidden;background:#f8fafc}
+.mck-step-btn{width:32px;height:32px;border:0;background:transparent;color:#0f172a;font-size:16px;font-weight:700;cursor:pointer;display:grid;place-items:center}
+.mck-step-btn:hover{background:#e2e8f0}
+.mck-qty-val{min-width:34px;text-align:center;font-size:13.5px;font-weight:700;padding:0 4px}
+.mck-remove{height:32px;padding:0 12px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#64748b;font-size:12.5px;font-weight:600;cursor:pointer}
+.mck-remove:hover{border-color:#fecaca;background:#fef2f2;color:#b91c1c}
+.mck-price-col{text-align:right;display:grid;gap:3px;min-width:92px}
+.mck-line-total{font-size:19px;font-weight:800;letter-spacing:-.02em;color:#0f172a}
+.mck-unit{font-size:12.5px;color:#64748b}
+.mck-summary{position:sticky;top:82px;border:1px solid #e2e8f0;border-radius:18px;padding:24px;background:#fff;box-shadow:0 18px 42px -26px rgba(15,23,42,.35)}
+.mck-summary h2{margin:0 0 16px;font-size:19px;letter-spacing:-.015em}
+.mck-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;font-size:14px;color:#334155}
+.mck-row.total{margin-top:6px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:19px;font-weight:800;color:#0f172a}
+.mck-free{color:#047857;font-weight:700}
+.mck-cta{display:flex;align-items:center;justify-content:center;width:100%;height:46px;margin-top:16px;border-radius:999px;border:0;background:#ea580c;color:#fff !important;font-weight:800;font-size:14.5px;cursor:pointer;transition:background .12s ease}
+.mck-cta:hover{background:#c2410c}
+.mck-sec-btn{display:flex;align-items:center;justify-content:center;width:100%;height:40px;margin-top:10px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#0f172a !important;font-weight:600;font-size:13.5px}
+.mck-sec-btn:hover{background:#f8fafc}
+.mck-trust{margin-top:16px;padding-top:14px;border-top:1px solid #f1f5f9;display:grid;gap:7px;font-size:12.5px;color:#475569}
+.mck-empty{max-width:560px;margin:28px auto 12px;border:1px solid #e2e8f0;border-radius:20px;padding:48px 32px;text-align:center;background:#fff}
+.mck-empty-icon{width:56px;height:56px;border-radius:999px;background:#f1f5f9;color:#475569;display:grid;place-items:center;margin:0 auto 16px}
+.mck-section{margin-top:44px;padding-top:28px;border-top:1px solid #e2e8f0}
+.mck-rel{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:16px}
+.mck-rel-card{display:flex;flex-direction:column;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#fff;color:#0f172a;transition:transform .14s ease,box-shadow .14s ease}
+.mck-rel-card:hover{transform:translateY(-2px);box-shadow:0 14px 28px -20px rgba(15,23,42,.38)}
+.mck-rel-card img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+.mck-rel-body{padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+@media(max-width:960px){.mck-grid{grid-template-columns:1fr}.mck-summary{position:static}}
+@media(max-width:640px){.mck-item{grid-template-columns:96px minmax(0,1fr)}.mck-price-col{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #f1f5f9;padding-top:10px}}
+</style><div class="mck-wrap">';
+
+        $html .= '<nav class="mck-crumb" aria-label="Breadcrumb">'
+            . '<a href="/">Home</a><span>/</span>'
+            . '<a href="/shop">Milagu Store</a><span>/</span>'
+            . '<span style="color:#0f172a;font-weight:600">Shopping Cart</span>'
+            . '</nav>';
+
+        $html .= '<div class="mck-head">'
+            . '<h1>Shopping Cart</h1>'
+            . ($itemCount > 0 ? '<span class="mck-head-sub">' . $itemCount . ' item' . ($itemCount === 1 ? '' : 's') . ' &middot; ' . self::e(CommerceRepository::formatMoney($subtotal, $currency)) . '</span>' : '')
+            . '</div>';
+
+        if ($notice !== '') {
+            $cls = $noticeType === 'error' ? 'err' : 'ok';
+            $html .= '<p class="mck-alert ' . $cls . '">' . self::e($notice) . '</p>';
+        }
+
+        if ($cart['items'] === []) {
+            $html .= '<div class="mck-empty">'
+                . '<div class="mck-empty-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></div>'
+                . '<h2 style="margin:0 0 8px;font-size:22px">Your cart is empty</h2>'
+                . '<p style="margin:0 0 22px;color:#64748b;font-size:14.5px;line-height:1.55">Explore themes, agency deployment kits, and digital bundles in the Milagu Store.</p>'
+                . '<a class="mck-cta" href="/shop" style="max-width:240px;margin:0 auto">Browse Milagu Store &rarr;</a>'
+                . '</div>';
+        } else {
+            $html .= '<div class="mck-grid"><div class="mck-items">';
+            foreach ($cart['items'] as $ci) {
+                $id = (int) $ci['id'];
+                $slug = (string) ($ci['slug'] ?? '');
+                $qty = max(1, (int) $ci['qty']);
+                $typeLabel = ucfirst((string) ($ci['product_type'] ?? 'digital'));
+                $itemCurr = (string) ($ci['currency'] ?? $currency);
+                $unitStr = CommerceRepository::formatMoney((int) $ci['unit_price_cents'], $itemCurr);
+                $lineStr = CommerceRepository::formatMoney((int) $ci['line_total_cents'], $itemCurr);
+                $deliveryText = ($ci['product_type'] ?? 'digital') === 'physical' ? 'In stock &middot; Ready to ship' : 'In stock &middot; Instant digital delivery';
+
+                $html .= '<article class="mck-item">'
+                    . '<a class="mck-thumb" href="/shop/product/' . self::e($slug) . '">'
+                    . '<img src="' . self::e(self::productImage($slug)) . '" alt="' . self::e($ci['title']) . '" loading="lazy">'
+                    . '</a>'
+                    . '<div class="mck-item-meta">'
+                    . '<span class="mck-badge">' . self::e($typeLabel) . '</span>'
+                    . '<h3 class="mck-item-title"><a href="/shop/product/' . self::e($slug) . '">' . self::e($ci['title']) . '</a></h3>'
+                    . (!empty($ci['variant_label']) ? '<p style="margin:0 0 4px;font-size:12.5px;color:#475569">Variant: ' . self::e($ci['variant_label']) . '</p>' : '')
+                    . '<p class="mck-item-sub">' . $deliveryText . '</p>'
+                    . '<div class="mck-controls">'
+                    . '<div class="mck-stepper">'
+                    . '<form method="post" action="/shop/cart/update" style="margin:0">'
+                    . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+                    . '<input type="hidden" name="id" value="' . $id . '">'
+                    . '<input type="hidden" name="qty" value="' . ($qty - 1) . '">'
+                    . '<button class="mck-step-btn" type="submit" aria-label="Decrease quantity">&minus;</button>'
+                    . '</form>'
+                    . '<span class="mck-qty-val">' . $qty . '</span>'
+                    . '<form method="post" action="/shop/cart/update" style="margin:0">'
+                    . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+                    . '<input type="hidden" name="id" value="' . $id . '">'
+                    . '<input type="hidden" name="qty" value="' . ($qty + 1) . '">'
+                    . '<button class="mck-step-btn" type="submit" aria-label="Increase quantity">+</button>'
+                    . '</form>'
+                    . '</div>'
+                    . '<form method="post" action="/shop/cart/remove" style="margin:0">'
+                    . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+                    . '<input type="hidden" name="id" value="' . $id . '">'
+                    . '<button class="mck-remove" type="submit">Remove</button>'
+                    . '</form>'
+                    . '</div></div>'
+                    . '<div class="mck-price-col">'
+                    . '<span class="mck-line-total">' . self::e($lineStr) . '</span>'
+                    . '<span class="mck-unit">' . self::e($unitStr) . ' each</span>'
+                    . '</div></article>';
+            }
+            $html .= '</div>';
+
+            $html .= '<aside class="mck-summary">'
+                . '<h2>Order Summary</h2>'
+                . '<div class="mck-row"><span>Subtotal (' . $itemCount . ' item' . ($itemCount === 1 ? '' : 's') . ')</span><strong>' . self::e(CommerceRepository::formatMoney($subtotal, $currency)) . '</strong></div>'
+                . '<div class="mck-row"><span>Delivery</span><span class="mck-free">' . ($hasPhysical ? 'Calculated at checkout' : 'FREE &middot; Instant') . '</span></div>'
+                . '<div class="mck-row"><span>Estimated tax</span><span>' . self::e(CommerceRepository::formatMoney(0, $currency)) . '</span></div>'
+                . '<div class="mck-row total"><span>Total</span><span>' . self::e(CommerceRepository::formatMoney($subtotal, $currency)) . '</span></div>'
+                . '<a class="mck-cta" href="/shop/checkout">Proceed to Checkout &rarr;</a>'
+                . '<a class="mck-sec-btn" href="/shop">&larr; Continue Shopping</a>'
+                . '<div class="mck-trust">'
+                . '<span>&#128274; CSRF-protected checkout &middot; server-side totals</span>'
+                . '<span>&#9889; Instant signed order receipt token</span>'
+                . '<span>&#9733; Isolated <code>commerce_*</code> database</span>'
+                . '</div></aside></div>';
+        }
+
+        if ($suggestedProducts !== []) {
+            $html .= '<section class="mck-section"><h2 style="margin:0;font-size:20px">Customers also added</h2><div class="mck-rel">';
+            foreach ($suggestedProducts as $sp) {
+                $sSlug = (string) ($sp['slug'] ?? '');
+                $html .= '<a class="mck-rel-card" href="/shop/product/' . self::e($sSlug) . '">'
+                    . '<img src="' . self::e(self::productImage($sSlug)) . '" alt="' . self::e($sp['title']) . '" loading="lazy">'
+                    . '<div class="mck-rel-body"><strong style="font-size:14.5px">' . self::e($sp['title']) . '</strong>'
+                    . '<span style="font-weight:800;font-size:14.5px;white-space:nowrap">' . self::e(CommerceRepository::formatMoney((int) $sp['price_cents'], (string) ($sp['currency'] ?? $currency))) . '</span></div></a>';
+            }
+            $html .= '</div></section>';
+        }
+        return $html . '</div>';
     }
 
-    /** @param array{items: list<array<string, mixed>>, subtotal_cents: int, currency: string} $cart */
-    public static function checkout(array $cart, string $csrf, string $error = ''): string
+    /**
+     * Production-grade 2-column Checkout with step tracker, styled payment cards & sticky itemized summary.
+     *
+     * @param array{items: list<array<string, mixed>>, subtotal_cents: int, currency: string} $cart
+     */
+    public static function checkout(array $cart, string $csrf, string $error = '', string $defaultName = '', string $defaultEmail = ''): string
     {
-        $html = '<p><a href="/shop/cart">&larr; Back to Cart</a></p>';
+        $currency = (string) ($cart['currency'] ?? 'USD');
+        $subtotal = (int) ($cart['subtotal_cents'] ?? 0);
+        $totalFormatted = CommerceRepository::formatMoney($subtotal, $currency);
+        $hasPhysical = false;
+        $itemCount = 0;
+        foreach ($cart['items'] as $ci) {
+            $itemCount += (int) ($ci['qty'] ?? 1);
+            if (($ci['product_type'] ?? 'digital') === 'physical') {
+                $hasPhysical = true;
+            }
+        }
+
+        $html = '<style>
+.mco-wrap{max-width:1180px;margin:0 auto;padding:4px 0 56px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.mco-wrap a{text-decoration:none}
+.mco-steps{display:flex;align-items:center;gap:12px;margin:0 0 24px;padding:12px 18px;border:1px solid #e2e8f0;border-radius:14px;background:#f8fafc;font-size:13px;font-weight:600;color:#64748b;flex-wrap:wrap}
+.mco-step{display:inline-flex;align-items:center;gap:7px}
+.mco-step-num{width:22px;height:22px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:11.5px;font-weight:800;display:grid;place-items:center}
+.mco-step.done{color:#047857}
+.mco-step.done .mco-step-num{background:#059669;color:#fff}
+.mco-step.active{color:#0f172a}
+.mco-step.active .mco-step-num{background:#0f172a;color:#fff}
+.mco-sep{color:#cbd5e1}
+.mco-grid{display:grid;grid-template-columns:minmax(0,1.25fr) 390px;gap:26px;align-items:start}
+.mco-card{border:1px solid #e2e8f0;border-radius:18px;padding:28px;background:#fff;box-shadow:0 12px 34px -26px rgba(15,23,42,.35)}
+.mco-card h1{margin:0 0 4px;font-size:26px;letter-spacing:-.025em}
+.mco-sub{margin:0 0 22px;font-size:13.5px;color:#64748b}
+.mco-sec-title{margin:20px 0 12px;font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#475569;padding-top:18px;border-top:1px solid #f1f5f9}
+.mco-sec-title.first{margin-top:0;padding-top:0;border-top:0}
+.mco-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.mco-field{display:grid;gap:6px;font-size:13px;font-weight:600;color:#1e293b}
+.mco-field.full{grid-column:1/-1}
+.mco-input,.mco-textarea{width:100%;box-sizing:border-box;padding:0 13px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;font-family:inherit;color:#0f172a;background:#fff;transition:border-color .12s ease,box-shadow .12s ease}
+.mco-input{height:42px}
+.mco-textarea{padding:10px 13px;resize:vertical}
+.mco-input:focus,.mco-textarea:focus{outline:0;border-color:#0f172a;box-shadow:0 0 0 3px rgba(15,23,42,.08)}
+.mco-methods{display:grid;gap:10px}
+.mco-method{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;cursor:pointer;transition:border-color .12s ease,background .12s ease}
+.mco-method:hover{border-color:#94a3b8}
+.mco-method:has(input:checked){border-color:#0f172a;background:#f8fafc;box-shadow:0 0 0 1px #0f172a}
+.mco-method input{margin-top:3px}
+.mco-method strong{display:block;font-size:14px;color:#0f172a}
+.mco-method span{display:block;font-size:12.5px;color:#64748b;margin-top:2px}
+.mco-submit{width:100%;height:48px;margin-top:22px;border:0;border-radius:999px;background:#ea580c;color:#fff;font-weight:800;font-size:15px;cursor:pointer;transition:background .12s ease}
+.mco-submit:hover{background:#c2410c}
+.mco-reassure{margin:12px 0 0;text-align:center;font-size:12.5px;color:#64748b}
+.mco-summary{position:sticky;top:82px;border:1px solid #e2e8f0;border-radius:18px;padding:24px;background:#fff;box-shadow:0 18px 42px -26px rgba(15,23,42,.35)}
+.mco-sum-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.mco-sum-head h2{margin:0;font-size:18px}
+.mco-sum-head a{font-size:12.5px;font-weight:600;color:#c2410c}
+.mco-sum-items{display:grid;gap:12px;margin-bottom:16px}
+.mco-sum-item{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center}
+.mco-sum-thumb{position:relative;aspect-ratio:16/10;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;background:#f1f5f9}
+.mco-sum-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.mco-sum-qty{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#0f172a;color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center}
+.mco-sum-title{font-size:13.5px;font-weight:700;color:#0f172a;line-height:1.3}
+.mco-sum-meta{font-size:12px;color:#64748b}
+.mco-sum-price{font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap}
+.mco-row{display:flex;justify-content:space-between;padding:8px 0;font-size:14px;color:#334155;border-top:1px solid #f1f5f9}
+.mco-row.total{padding-top:14px;margin-top:4px;border-top:1px solid #e2e8f0;font-size:20px;font-weight:800;color:#0f172a}
+.mco-note{margin-top:14px;padding:11px 13px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.5}
+@media(max-width:960px){.mco-grid{grid-template-columns:1fr}.mco-summary{position:static}}
+@media(max-width:600px){.mco-fields{grid-template-columns:1fr}}
+</style><div class="mco-wrap">';
+
+        $html .= '<div class="mco-steps">'
+            . '<a class="mco-step done" href="/shop/cart"><span class="mco-step-num">&#10003;</span><span>Cart</span></a>'
+            . '<span class="mco-sep">&rarr;</span>'
+            . '<span class="mco-step active"><span class="mco-step-num">2</span><span>Details &amp; Payment</span></span>'
+            . '<span class="mco-sep">&rarr;</span>'
+            . '<span class="mco-step"><span class="mco-step-num">3</span><span>Order Receipt</span></span>'
+            . '</div>';
+
         if ($error !== '') {
-            $html .= '<p style="padding:12px 16px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px">' . self::e($error) . '</p>';
+            $html .= '<p style="padding:12px 16px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;margin:0 0 20px">' . self::e($error) . '</p>';
         }
         if ($cart['items'] === []) {
-            return $html . '<p>Your cart is empty.</p>';
+            return $html . '<div class="mco-card" style="text-align:center;padding:44px 28px"><h2 style="margin:0 0 8px">Your cart is empty</h2><p style="margin:0 0 20px;color:#64748b">Add a product from the Milagu Store before checking out.</p><a href="/shop" style="display:inline-flex;align-items:center;height:42px;padding:0 22px;border-radius:999px;background:#0f172a;color:#fff;font-weight:700">Browse Store &rarr;</a></div></div>';
         }
-        $html .= '<p>Order total: <strong>' . self::e(CommerceRepository::formatMoney($cart['subtotal_cents'], $cart['currency'])) . '</strong> (manual invoice / bank transfer)</p>';
-        $html .= '<form method="post" action="/shop/checkout" style="display:grid;gap:14px;max-width:460px;margin-top:16px">'
+
+        $html .= '<div class="mco-grid">';
+        $html .= '<form class="mco-card" method="post" action="/shop/checkout">'
             . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
-            . '<label>Full Name<br><input name="customer_name" required style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px"></label>'
-            . '<label>Email Address<br><input type="email" name="customer_email" required style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px"></label>'
-            . '<label>Shipping Address (optional for digital items)<br><textarea name="shipping_address" rows="3" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px"></textarea></label>'
-            . '<button type="submit" style="height:42px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:700;cursor:pointer">Place Order</button>'
+            . '<h1>Checkout</h1>'
+            . '<p class="mco-sub">Complete your details below. Totals are always calculated and verified server-side.</p>'
+            . '<div class="mco-sec-title first">1. Contact &amp; Delivery</div>'
+            . '<div class="mco-fields">'
+            . '<label class="mco-field">Full Name<input class="mco-input" name="customer_name" value="' . self::e($defaultName) . '" placeholder="Alex Rivera" required></label>'
+            . '<label class="mco-field">Email Address<input class="mco-input" type="email" name="customer_email" value="' . self::e($defaultEmail) . '" placeholder="you@example.com" required></label>'
+            . '<label class="mco-field full">Shipping Address ' . ($hasPhysical ? '(required for physical items)' : '(optional &mdash; digital items delivered via receipt)') . '<textarea class="mco-textarea" name="shipping_address" rows="3" placeholder="Street address, city, postal code, country"></textarea></label>'
+            . '</div>'
+            . '<div class="mco-sec-title">2. Payment Method</div>'
+            . '<div class="mco-methods">'
+            . '<label class="mco-method"><input type="radio" name="payment_method" value="invoice" checked><div><strong>Manual Invoice / Bank Transfer</strong><span>Generates an order number and hashed receipt immediately (active adapter: <code>manual</code>).</span></div></label>'
+            . '<label class="mco-method"><input type="radio" name="payment_method" value="card"><div><strong>Credit / Debit Card (Adapter Ready)</strong><span>Plug in Stripe or Razorpay via <code>PaymentAdapterInterface</code> for live card capture.</span></div></label>'
+            . '<label class="mco-method"><input type="radio" name="payment_method" value="upi"><div><strong>UPI / Instant Transfer (Adapter Ready)</strong><span>Supports instant webhook confirmation on production storefronts.</span></div></label>'
+            . '</div>'
+            . '<button class="mco-submit" type="submit">Place Order &mdash; ' . self::e($totalFormatted) . ' &rarr;</button>'
+            . '<p class="mco-reassure">&#128274; CSRF-protected &middot; Atomic stock verification &middot; Signed order receipt</p>'
             . '</form>';
+
+        // Sticky Order Summary
+        $html .= '<aside class="mco-summary">'
+            . '<div class="mco-sum-head"><h2>Order Summary (' . $itemCount . ')</h2><a href="/shop/cart">Edit cart</a></div>'
+            . '<div class="mco-sum-items">';
+        foreach ($cart['items'] as $ci) {
+            $slug = (string) ($ci['slug'] ?? '');
+            $qty = max(1, (int) $ci['qty']);
+            $itemCurr = (string) ($ci['currency'] ?? $currency);
+            $html .= '<div class="mco-sum-item">'
+                . '<div class="mco-sum-thumb"><img src="' . self::e(self::productImage($slug)) . '" alt="' . self::e($ci['title']) . '" loading="lazy"><span class="mco-sum-qty">' . $qty . '</span></div>'
+                . '<div style="min-width:0"><div class="mco-sum-title">' . self::e($ci['title']) . '</div><div class="mco-sum-meta">' . self::e(ucfirst((string) ($ci['product_type'] ?? 'digital'))) . '</div></div>'
+                . '<div class="mco-sum-price">' . self::e(CommerceRepository::formatMoney((int) $ci['line_total_cents'], $itemCurr)) . '</div>'
+                . '</div>';
+        }
+        $html .= '</div>'
+            . '<div class="mco-row"><span>Subtotal</span><strong>' . self::e($totalFormatted) . '</strong></div>'
+            . '<div class="mco-row"><span>Delivery</span><span style="color:#047857;font-weight:700">' . ($hasPhysical ? 'Standard' : 'FREE') . '</span></div>'
+            . '<div class="mco-row"><span>Tax</span><span>' . self::e(CommerceRepository::formatMoney(0, $currency)) . '</span></div>'
+            . '<div class="mco-row total"><span>Total</span><span>' . self::e($totalFormatted) . '</span></div>'
+            . '<div class="mco-note"><strong>Demo Sandbox Note:</strong> No real payment is charged. Placing an order creates a real row in <code>commerce_orders</code>, emits <code>commerce.order.created</code> on the EventBus, and opens your tokenized receipt page.</div>'
+            . '</aside></div></div>';
         return $html;
     }
 

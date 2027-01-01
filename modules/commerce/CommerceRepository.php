@@ -150,6 +150,22 @@ final class CommerceRepository
         $this->db->execute('UPDATE commerce_carts SET updated_at = ? WHERE id = ?', [gmdate('c'), $cartId]);
     }
 
+    public function updateCartItemQty(string $cartToken, int $cartItemId, int $qty): void
+    {
+        $cart = $this->db->fetchOne('SELECT id FROM commerce_carts WHERE cart_token = ?', [$cartToken]);
+        if ($cart === null) {
+            return;
+        }
+        $cartId = (int) $cart['id'];
+        if ($qty <= 0) {
+            $this->db->execute('DELETE FROM commerce_cart_items WHERE id = ? AND cart_id = ?', [$cartItemId, $cartId]);
+        } else {
+            $qty = min(99, $qty);
+            $this->db->execute('UPDATE commerce_cart_items SET qty = ? WHERE id = ? AND cart_id = ?', [$qty, $cartItemId, $cartId]);
+        }
+        $this->db->execute('UPDATE commerce_carts SET updated_at = ? WHERE id = ?', [gmdate('c'), $cartId]);
+    }
+
     public function removeCartItem(string $cartToken, int $cartItemId): void
     {
         $cart = $this->db->fetchOne('SELECT id FROM commerce_carts WHERE cart_token = ?', [$cartToken]);

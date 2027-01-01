@@ -57,6 +57,8 @@ final class StreamingModule implements ModuleInterface
         $r = $context->router;
         $r->get('/watch', fn (Request $req): Response => $this->renderCatalog($req));
         $r->get('/watch/{slug}', fn (Request $req): Response => $this->renderPlayer((string) ($req->params['slug'] ?? '')));
+        $r->post('/watch/{slug}/comments', fn (Request $req): Response => $this->handleAddComment($req));
+        $r->post('/watch/{slug}/comments/like', fn (Request $req): Response => $this->handleLikeComment($req));
 
         $r->get('/admin/streaming', fn (Request $req): Response => $this->adminIndex($req));
         $r->post('/admin/streaming/videos/save', fn (Request $req): Response => $this->handleAdminSaveVideo($req));
@@ -144,7 +146,63 @@ final class StreamingModule implements ModuleInterface
             $video['view_count'] = ((int) ($video['view_count'] ?? 0)) + 1;
         }
         $upNext = $this->repo->listVideos('published', 12);
-        return $this->renderThemed((string) $video['title'], StreamingViews::player($video, $hasAccess, $signed, $upNext), 'player', 200, true);
+        $comments = $this->repo->listComments((int) $video['id'], 50);
+        $flash = Flash::consume();
+        $notice = $flash !== null ? $flash['message'] : '';
+        $noticeType = $flash !== null ? $flash['type'] : 'success';
+        $defaultAuthor = $user !== null ? (string) ($user['name'] ?? '') : '';
+        return $this->renderThemed(
+            (string) $video['title'],
+            StreamingViews::player($video, $hasAccess, $signed, $upNext, $comments, Csrf::token(), $defaultAuthor, $notice, $noticeType),
+            'player',
+            200,
+            true
+        );
+    }
+
+    private function handleAddComment(Request $request): Response
+    {
+        $slug = (string) ($request->params['slug'] ?? '');
+        if (!$this->limiter->allow('comment:' . $request->clientIp($this->trustedProxies), 20, 60)) {
+            return Response::text('Too many comments posted. Please wait a moment.', 429);
+        }
+        if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::text('Invalid CSRF token.', 403);
+        }
+        $video = $this->repo->findBySlug($slug, false);
+        if ($video === null) {
+            return Response::text('Stream not found.', 404);
+        }
+        $user = $this->auth->currentUser();
+        $author = trim((string) ($request->body['author_name'] ?? ''));
+        if ($author === '' && $user !== null) {
+            $author = (string) ($user['name'] ?? 'Member');
+        }
+        $role = $user !== null && in_array(strtolower((string) ($user['role'] ?? '')), ['admin', 'editor'], true) ? 'Creator' : '';
+        try {
+            $this->repo->addComment((int) $video['id'], $author, (string) ($request->body['body'] ?? ''), $role);
+            Flash::set('success', 'Comment posted.');
+        } catch (\Throwable $e) {
+            Flash::set('error', $e->getMessage());
+        }
+        return Response::redirect('/watch/' . rawurlencode($slug) . '#comments');
+    }
+
+    private function handleLikeComment(Request $request): Response
+    {
+        $slug = (string) ($request->params['slug'] ?? '');
+        if (!Csrf::verify((string) ($request->body['_csrf'] ?? ''))) {
+            return Response::text('Invalid CSRF token.', 403);
+        }
+        $video = $this->repo->findBySlug($slug, false);
+        if ($video === null) {
+            return Response::text('Stream not found.', 404);
+        }
+        $commentId = (int) ($request->body['comment_id'] ?? 0);
+        if ($commentId > 0) {
+            $this->repo->likeComment((int) $video['id'], $commentId);
+        }
+        return Response::redirect('/watch/' . rawurlencode($slug) . '#comments');
     }
 
     private function adminIndex(Request $request): Response

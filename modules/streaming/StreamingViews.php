@@ -144,6 +144,33 @@ final class StreamingViews
 .ms-next-thumb{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#0f172a}
 .ms-next-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .ms-next-title{margin:0 0 4px;font-size:13.5px;font-weight:700;line-height:1.3;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ms-comments{margin-top:26px;padding-top:4px}
+.ms-cm-head{display:flex;align-items:center;gap:20px;margin-bottom:18px}
+.ms-cm-head h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.015em;color:#0f172a}
+.ms-cm-sort{font-size:13px;font-weight:600;color:#475569}
+.ms-cm-alert{padding:10px 14px;border-radius:10px;font-size:13.5px;margin:0 0 16px}
+.ms-cm-alert.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.ms-cm-alert.err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.ms-cm-form{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:start;margin-bottom:24px}
+.ms-cm-avatar{width:40px;height:40px;border-radius:999px;color:#fff;font-weight:800;font-size:14px;display:grid;place-items:center;flex-shrink:0}
+.ms-cm-inputs{display:grid;gap:8px}
+.ms-cm-name{max-width:240px;height:32px;padding:0 2px;border:0;border-bottom:1px solid #cbd5e1;font-size:13px;font-family:inherit;color:#0f172a;background:transparent}
+.ms-cm-name:focus,.ms-cm-box:focus{outline:0;border-bottom-color:#0f172a;border-bottom-width:2px}
+.ms-cm-box{width:100%;box-sizing:border-box;min-height:42px;padding:6px 2px 8px;border:0;border-bottom:1px solid #cbd5e1;font-size:14px;font-family:inherit;color:#0f172a;background:transparent;resize:vertical}
+.ms-cm-bar{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.ms-cm-submit{height:36px;padding:0 18px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-size:13px;font-weight:700;cursor:pointer}
+.ms-cm-submit:hover{background:#1e293b}
+.ms-cm-list{display:grid;gap:20px}
+.ms-cm-item{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:start}
+.ms-cm-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.ms-cm-author{font-size:13.5px;font-weight:700;color:#0f172a}
+.ms-cm-role{display:inline-flex;padding:2px 8px;border-radius:999px;background:#0f172a;color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.02em}
+.ms-cm-time{font-size:12px;color:#64748b}
+.ms-cm-text{margin:0 0 8px;font-size:14px;line-height:1.55;color:#1e293b;white-space:pre-wrap}
+.ms-cm-actions{display:flex;align-items:center;gap:14px}
+.ms-cm-like{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:#334155;font-size:12.5px;font-weight:600;cursor:pointer}
+.ms-cm-like:hover{background:#f1f5f9;color:#0f172a}
+.ms-cm-like svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:1100px){.ms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:960px){.ms-app{grid-template-columns:1fr}.ms-side{display:none}.ms-watch{grid-template-columns:1fr}}
 @media(max-width:620px){.ms-grid{grid-template-columns:1fr}}
@@ -248,14 +275,67 @@ final class StreamingViews
         return $html . '</div></div>';
     }
 
+    private static function avatarColor(string $name): string
+    {
+        $colors = ['#0f172a', '#1d4ed8', '#047857', '#b45309', '#6d28d9', '#be123c', '#0e7490', '#3730a3'];
+        return $colors[abs(crc32(strtolower(trim($name)))) % count($colors)];
+    }
+
+    private static function initials(string $name): string
+    {
+        $clean = trim($name);
+        if ($clean === '') {
+            return 'G';
+        }
+        $parts = preg_split('/\s+/', $clean) ?: [$clean];
+        $first = strtoupper(substr((string) ($parts[0] ?? 'G'), 0, 1));
+        $second = isset($parts[1]) ? strtoupper(substr((string) $parts[1], 0, 1)) : '';
+        return $first . $second;
+    }
+
+    private static function fmtDate(string $iso): string
+    {
+        $ts = strtotime($iso);
+        if ($ts === false) {
+            return '';
+        }
+        $diff = time() - $ts;
+        if ($diff < 60) {
+            return 'just now';
+        }
+        if ($diff < 3600) {
+            $m = (int) floor($diff / 60);
+            return $m . ' minute' . ($m === 1 ? '' : 's') . ' ago';
+        }
+        if ($diff < 86400) {
+            $h = (int) floor($diff / 3600);
+            return $h . ' hour' . ($h === 1 ? '' : 's') . ' ago';
+        }
+        if ($diff < 2592000) {
+            $d = (int) floor($diff / 86400);
+            return $d . ' day' . ($d === 1 ? '' : 's') . ' ago';
+        }
+        return gmdate('M j, Y', $ts);
+    }
+
     /**
-     * YouTube-class watch page (no back link, no footer, crisp Up Next rail).
+     * YouTube-class watch page (no back link, no footer, DB-backed comments section, crisp Up Next rail).
      *
      * @param array<string, mixed> $video
      * @param list<array<string, mixed>> $upNext
+     * @param list<array<string, mixed>> $comments
      */
-    public static function player(array $video, bool $hasAccess, string $signedUrl, array $upNext = []): string
-    {
+    public static function player(
+        array $video,
+        bool $hasAccess,
+        string $signedUrl,
+        array $upNext = [],
+        array $comments = [],
+        string $csrf = '',
+        string $defaultAuthor = '',
+        string $notice = '',
+        string $noticeType = 'success',
+    ): string {
         $slug = (string) ($video['slug'] ?? '');
         $mode = (string) ($video['access_mode'] ?? 'free');
         $kind = (string) ($video['media_kind'] ?? 'video');
@@ -300,7 +380,59 @@ final class StreamingViews
         $html .= '<div class="ms-desc">'
             . '<div class="ms-desc-meta">' . self::e($views) . ' &middot; Signed CDN TTL: 1 hour &middot; Access: ' . self::e(ucfirst($mode)) . '</div>'
             . '<p style="margin:0">' . self::e($video['summary'] ?? 'No description provided.') . '</p>'
-            . '</div></div>';
+            . '</div>';
+
+        // YouTube-style comments section (fills bottom-left column, backed by streaming_comments)
+        $commentCount = count($comments);
+        $html .= '<section class="ms-comments" id="comments">'
+            . '<div class="ms-cm-head"><h2>' . $commentCount . ' Comment' . ($commentCount === 1 ? '' : 's') . '</h2><span class="ms-cm-sort">Newest first</span></div>';
+
+        if ($notice !== '') {
+            $cls = $noticeType === 'error' ? 'err' : 'ok';
+            $html .= '<p class="ms-cm-alert ' . $cls . '">' . self::e($notice) . '</p>';
+        }
+
+        $composerInitials = self::initials($defaultAuthor !== '' ? $defaultAuthor : 'You');
+        $composerColor = self::avatarColor($defaultAuthor !== '' ? $defaultAuthor : 'Guest');
+        $html .= '<form class="ms-cm-form" method="post" action="/watch/' . self::e($slug) . '/comments">'
+            . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+            . '<div class="ms-cm-avatar" style="background:' . $composerColor . '">' . self::e($composerInitials) . '</div>'
+            . '<div class="ms-cm-inputs">'
+            . '<input class="ms-cm-name" name="author_name" value="' . self::e($defaultAuthor) . '" placeholder="Your name" required maxlength="120">'
+            . '<textarea class="ms-cm-box" name="body" rows="2" placeholder="Add a comment..." required maxlength="2000"></textarea>'
+            . '<div class="ms-cm-bar"><button class="ms-cm-submit" type="submit">Comment</button></div>'
+            . '</div></form>';
+
+        $html .= '<div class="ms-cm-list">';
+        if ($comments === []) {
+            $html .= '<p style="margin:0;color:#64748b;font-size:14px">No comments yet. Be the first to share your thoughts.</p>';
+        }
+        foreach ($comments as $cm) {
+            $cId = (int) ($cm['id'] ?? 0);
+            $cAuthor = (string) ($cm['author_name'] ?? 'Guest');
+            $cRole = trim((string) ($cm['author_role'] ?? ''));
+            $cLikes = (int) ($cm['likes_count'] ?? 0);
+            $cTime = self::fmtDate((string) ($cm['created_at'] ?? ''));
+            $html .= '<article class="ms-cm-item">'
+                . '<div class="ms-cm-avatar" style="background:' . self::avatarColor($cAuthor) . '">' . self::e(self::initials($cAuthor)) . '</div>'
+                . '<div>'
+                . '<div class="ms-cm-meta">'
+                . '<span class="ms-cm-author">' . self::e($cAuthor) . '</span>'
+                . ($cRole !== '' ? '<span class="ms-cm-role">' . self::e($cRole) . '</span>' : '')
+                . ($cTime !== '' ? '<span class="ms-cm-time">' . self::e($cTime) . '</span>' : '')
+                . '</div>'
+                . '<p class="ms-cm-text">' . self::e($cm['body'] ?? '') . '</p>'
+                . '<div class="ms-cm-actions">'
+                . '<form method="post" action="/watch/' . self::e($slug) . '/comments/like" style="margin:0">'
+                . '<input type="hidden" name="_csrf" value="' . self::e($csrf) . '">'
+                . '<input type="hidden" name="comment_id" value="' . $cId . '">'
+                . '<button class="ms-cm-like" type="submit" aria-label="Like comment">'
+                . '<svg viewBox="0 0 24 24"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>'
+                . '<span>' . ($cLikes > 0 ? $cLikes : 'Like') . '</span>'
+                . '</button></form>'
+                . '</div></div></article>';
+        }
+        $html .= '</div></section></div>';
 
         $html .= '<aside class="ms-rail"><h3>Up Next</h3>';
         $shown = 0;

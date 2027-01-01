@@ -102,10 +102,12 @@ assertDb($paid['newlyPaid'] && ($paid['invoice']['status'] ?? '') === 'paid', "B
 // Streaming module isolated migration + signed HLS URL + entitlement check (all 5 modules coexist on 1 DB!)
 $strMigDir = $root . '/modules/streaming/migrations';
 $strRan = $migrator->migrateFor('streaming', $strMigDir);
-assertDb(count($strRan) === 1 && $migrator->pendingFor('streaming', $strMigDir) === [], "Streaming migration ran cleanly on {$db->driver}");
+assertDb(count($strRan) === 2 && $migrator->pendingFor('streaming', $strMigDir) === [], "Streaming migration ran cleanly on {$db->driver}");
 $strRepo = new \Milagu\Modules\Streaming\StreamingRepository($db);
 $vid = $strRepo->saveVideo(['slug' => 'ci-keynote', 'title' => 'CI Keynote', 'stream_url' => 'https://cdn.example.com/keynote.m3u8', 'access_mode' => 'subscriber']);
 $strRepo->grantEntitlement($vid, 'viewer@milagu.org', 'ci');
 assertDb($strRepo->hasAccess($strRepo->findBySlug('ci-keynote') ?? [], 'viewer@milagu.org'), "Streaming entitlement gating works on {$db->driver}");
+$cId = $strRepo->addComment($vid, 'CI Reviewer', 'Looks sharp across DB engines!');
+assertDb($cId > 0 && $strRepo->likeComment($vid, $cId) && count($strRepo->listComments($vid)) === 1, "Streaming comments persist and like cleanly on {$db->driver}");
 
 echo "ALL DB INTEGRATION TESTS PASSED ({$db->driver})\n";
