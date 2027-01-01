@@ -722,6 +722,13 @@ a {
   max-width: 560px;
 }
 
+/* Wide Application Canvas (Commerce, LMS, Billing, Streaming) */
+.mg-app-wrap {
+  max-width: var(--mg-max);
+  margin: 0 auto;
+  padding: 28px 24px 72px;
+}
+
 /* Article / Docs / Archive */
 .mg-doc-wrap {
   max-width: 820px;

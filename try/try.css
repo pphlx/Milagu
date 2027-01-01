@@ -9,105 +9,45 @@ body {
   flex-direction: column;
 }
 
-/* Native 38px dark admin-bar inspired by WordPress Playground — single clean bar, zero duplicate header. */
-.tr-bar {
-  height: 38px;
+/* Slim 30px logo-free sandbox notice strip — avoids duplicate "shirt in shirt" header. */
+.tr-notice {
+  height: 30px;
   padding: 0 14px;
-  background: #111827;
-  color: #e5e7eb;
+  background: #0f172a;
+  color: #cbd5e1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12.5px;
-  border-bottom: 1px solid #1f2937;
+  font-size: 12px;
   flex-shrink: 0;
   z-index: 20;
 }
-.tr-bar-left, .tr-bar-right, .tr-nav {
+.tr-notice-left, .tr-notice-right, .tr-nav {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-.tr-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #f9fafb;
-  text-decoration: none;
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: -0.01em;
-}
-.tr-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.tr-mark-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #111827;
-}
-.tr-sep {
-  width: 1px;
-  height: 16px;
-  background: #374151;
-}
-.tr-meta {
-  color: #9ca3af;
-  font-size: 12px;
   white-space: nowrap;
 }
+.tr-dot { color: #64748b; }
 .tr-nav button {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
   border: 0;
   background: transparent;
-  color: #d1d5db;
-  font: 500 12.5px/1 Inter, system-ui, sans-serif;
+  color: #f8fafc;
+  font: 600 12px/1 Inter, system-ui, sans-serif;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.tr-nav button:hover {
-  background: #1f2937;
-  color: #ffffff;
-}
-.tr-nav button.active {
-  background: #374151;
-  color: #ffffff;
-}
+.tr-nav button:hover { color: #fdba74; }
+.tr-nav button.active { color: #fb923c; }
 .tr-creds {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #94a3b8;
   font-size: 11.5px;
-  color: #d1d5db;
-  background: #1f2937;
-  border: 1px solid #374151;
-  padding: 3px 9px;
-  border-radius: 5px;
-  white-space: nowrap;
 }
-.tr-cta {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 11px;
-  border-radius: 5px;
-  background: #2563eb;
-  color: #ffffff;
-  text-decoration: none;
-  font-weight: 600;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.tr-cta:hover { background: #1d4ed8; }
 
 .tr-main {
   flex: 1;
@@ -185,12 +125,12 @@ body {
 .tr-btn-secondary { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
 .tr-frame {
   position: fixed;
-  inset: 38px 0 0 0;
+  inset: 30px 0 0 0;
   width: 100%;
-  height: calc(100vh - 38px);
+  height: calc(100vh - 30px);
   border: 0;
   background: #ffffff;
 }
 @media (max-width: 720px) {
-  .tr-meta, .tr-creds, .tr-sep { display: none; }
+  .tr-creds, .tr-dot { display: none; }
 }

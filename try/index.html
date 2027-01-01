@@ -4,32 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Try Milagu — Live Browser Sandbox</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./try.css">
 </head>
 <body>
-  <header class="tr-bar">
-    <div class="tr-bar-left">
-      <a class="tr-brand" href="/" title="Milagu Sandbox">
-        <span class="tr-mark" aria-hidden="true"><span class="tr-mark-dot"></span></span>
-        <span>Milagu</span>
-      </a>
-      <span class="tr-sep" aria-hidden="true"></span>
-      <span class="tr-meta" id="tr-meta">Temporary &middot; Resets on reload</span>
+  <div class="tr-notice" role="region" aria-label="Sandbox controls">
+    <div class="tr-notice-left">
+      <span>Temporary browser sandbox &mdash; resets on reload</span>
+      <span class="tr-dot" aria-hidden="true">&middot;</span>
       <nav class="tr-nav" id="tr-nav" hidden>
-        <span class="tr-sep" aria-hidden="true"></span>
         <button type="button" data-go="/">Site</button>
         <button type="button" data-go="/admin">Admin</button>
-        <button type="button" data-go="/watch">Stream</button>
-        <button type="button" data-go="/courses">Academy</button>
         <button type="button" id="tr-reset">Reset</button>
       </nav>
     </div>
-
-    <div class="tr-bar-right">
-      <span class="tr-creds" id="tr-badge" hidden>demo@milagu.local / milagu-demo</span>
-      <a class="tr-cta" href="https://milagu.org/docs" target="_blank" rel="noopener noreferrer">Get Milagu &nearr;</a>
+    <div class="tr-notice-right">
+      <span class="tr-creds" id="tr-badge" hidden>Auto-signed in as demo@milagu.local</span>
     </div>
-  </header>
+  </div>
 
   <main class="tr-main" id="tr-main">
     <section class="tr-card" id="tr-status-card">
@@ -37,8 +29,7 @@
       <h1 id="tr-title">Starting Milagu&hellip;</h1>
       <p id="tr-status">Preparing in-browser PHP 8.4 + SQLite sandbox.</p>
       <p class="tr-note">
-        This site is temporary. Changes are stored only in your browser&rsquo;s memory and are lost when you reload or close this tab.
-        Demo admin login: <code>demo@milagu.local</code> / <code>milagu-demo</code>
+        Everything runs locally inside your browser tab. Reloading resets the sample database cleanly.
       </p>
 
       <div class="tr-fallback" id="tr-fallback" hidden>

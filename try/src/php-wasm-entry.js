@@ -211,6 +211,30 @@ require __DIR__ . '/index.php';
     return task;
   };
 
+  // Auto-sign into the ephemeral in-browser demo admin session (just like WordPress Playground)
+  // so clicking "Admin" drops visitors straight into the dashboard without touching production auth.
+  onStatus('Preparing demo admin session...');
+  try {
+    const loginPage = await handleRequest({ method: 'GET', url: '/admin/login', headers: {} });
+    const loginHtml = new TextDecoder().decode(loginPage.body || new Uint8Array());
+    const csrfMatch = loginHtml.match(/name="_csrf"\s+value="([^"]+)"/);
+    if (csrfMatch && csrfMatch[1]) {
+      const form = new URLSearchParams({
+        _csrf: csrfMatch[1],
+        email: 'demo@milagu.local',
+        password: 'milagu-demo',
+      }).toString();
+      await handleRequest({
+        method: 'POST',
+        url: '/admin/login',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new TextEncoder().encode(form).buffer,
+      });
+    }
+  } catch (err) {
+    console.warn('[Milagu Sandbox] Demo auto-login skipped:', err);
+  }
+
   onStatus('Connecting browser sandbox worker...');
   return { handleRequest };
 }

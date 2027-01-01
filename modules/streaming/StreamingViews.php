@@ -57,7 +57,10 @@ final class StreamingViews
     private static function styles(): string
     {
         return '<style>
-.ms-wrap{max-width:1320px;margin:0 auto;padding:8px 0 40px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.ms-wrap{max-width:1280px;margin:0 auto;padding:4px 0 40px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.ms-wrap a{text-decoration:none}
+.ms-wrap a.ms-card,.ms-wrap a.ms-next-item,.ms-wrap a.ms-chip{color:#0f172a}
+.ms-wrap a.ms-chip.active,.ms-wrap a.ms-sub-btn,.ms-wrap a.ms-hero{color:#fff}
 .ms-topbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:20px}
 .ms-brand-row{display:flex;align-items:center;gap:10px}
 .ms-logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#c2410c,#ea580c);color:#fff;display:grid;place-items:center;font-weight:900;font-size:15px;box-shadow:0 6px 16px -6px rgba(194,65,12,.55)}
@@ -99,9 +102,9 @@ final class StreamingViews
 .ms-stage video{width:100%;height:100%;display:block;background:#020617}
 .ms-audio-stage{border-radius:16px;padding:34px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff}
 .ms-audio-stage audio{width:100%;margin-top:18px}
-.ms-paywall{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;color:#fff;background:linear-gradient(135deg,#0f172a 0%,#312e81 55%,#7c2d12 100%);box-shadow:0 20px 50px -24px rgba(2,6,23,.65)}
-.ms-paywall h2{margin:10px 0 8px;font-size:24px;color:#fff}
-.ms-paywall p{margin:0 0 20px;color:#e2e8f0;max-width:440px;font-size:14px}
+.ms-paywall{position:relative;min-height:380px;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 32px;color:#fff;background:linear-gradient(135deg,#0f172a 0%,#312e81 55%,#7c2d12 100%);box-shadow:0 20px 50px -24px rgba(2,6,23,.65)}
+.ms-paywall h2{margin:12px 0 10px;font-size:26px;line-height:1.25;color:#fff;max-width:620px}
+.ms-paywall p{margin:0 0 24px;color:#e2e8f0;max-width:500px;font-size:14.5px;line-height:1.6}
 .ms-watch-title{margin:16px 0 10px;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.28}
 .ms-channel-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #e2e8f0}
 .ms-channel{display:flex;align-items:center;gap:12px}
@@ -114,7 +117,7 @@ final class StreamingViews
 .ms-next-item{display:grid;grid-template-columns:152px minmax(0,1fr);gap:10px;text-decoration:none;color:inherit;margin-bottom:12px;padding:6px;border-radius:10px;transition:background .12s ease}
 .ms-next-item:hover{background:#f1f5f9}
 .ms-next-thumb{position:relative;aspect-ratio:16/9;border-radius:9px;overflow:hidden;display:grid;place-items:center;color:#fff;font-size:13px}
-.ms-next-title{margin:0 0 4px;font-size:13.5px;font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ms-next-title{margin:0 0 4px;font-size:13.5px;font-weight:700;line-height:1.3;color:#0f172a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 @media(max-width:980px){.ms-hero,.ms-watch{grid-template-columns:1fr}.ms-hero-media{min-height:200px}}
 </style>';
     }

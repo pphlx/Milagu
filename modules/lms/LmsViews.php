@@ -31,8 +31,12 @@ final class LmsViews
     private static function styles(): string
     {
         return '<style>
-.la-wrap{max-width:1280px;margin:0 auto;padding:8px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
-.la-hero{border-radius:20px;background:linear-gradient(135deg,#1e1b4b 0%,#312e81 52%,#7c2d12 100%);color:#fff;padding:38px 36px;margin-bottom:26px;box-shadow:0 24px 54px -28px rgba(30,27,75,.55);display:grid;grid-template-columns:1.35fr 1fr;gap:28px;align-items:center}
+.la-wrap{max-width:1280px;margin:0 auto;padding:4px 0 48px;font-family:Inter,ui-sans-serif,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a}
+.la-wrap a{text-decoration:none}
+.la-wrap a.la-card{color:#0f172a}
+.la-wrap a.la-chip{color:#0f172a}
+.la-wrap a.la-chip.active{color:#fff}
+.la-hero{border-radius:20px;background:linear-gradient(135deg,#1e1b4b 0%,#312e81 52%,#7c2d12 100%);color:#fff;padding:40px 38px;margin-bottom:26px;box-shadow:0 24px 54px -28px rgba(30,27,75,.55);display:grid;grid-template-columns:1.35fr 1fr;gap:32px;align-items:center}
 .la-eyebrow{display:inline-flex;padding:4px 11px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fed7aa;margin-bottom:14px}
 .la-hero h1{margin:0 0 12px;font-size:34px;line-height:1.15;letter-spacing:-.03em;color:#fff}
 .la-hero p{margin:0;font-size:15px;color:#e2e8f0;line-height:1.6}

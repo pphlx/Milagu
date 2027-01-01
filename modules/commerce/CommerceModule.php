@@ -393,7 +393,7 @@ final class CommerceModule implements ModuleInterface
                 ],
                 'footer' => [],
             ],
-            page: ['title' => $title, 'html' => $html, 'blocks' => []],
+            page: ['title' => $title, 'html' => $html, 'blocks' => [], 'wide' => true],
             items: [],
             user: $this->auth->currentUser(),
             csrf: Csrf::token(),

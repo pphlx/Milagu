@@ -14,7 +14,7 @@ async function ensureServiceWorker() {
   if (!('serviceWorker' in navigator)) {
     throw new Error('This browser does not support Service Workers required by the sandbox.');
   }
-  const reg = await navigator.serviceWorker.register('./sw.js?v=2', { scope: '/' });
+  const reg = await navigator.serviceWorker.register('./sw.js?v=3', { scope: '/' });
   await reg.update().catch(() => {});
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {

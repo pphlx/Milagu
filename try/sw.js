@@ -3,7 +3,7 @@
 // /billing, /watch, /admin, /docs, /__sandbox__/*) straight to the parent tab's php-wasm instance
 // — never drops CSS/JS requests on fragile client-ID tracking or throws ERR_FAILED.
 const SANDBOX_PREFIX = '/__sandbox__';
-const SHELL_FILES = new Set(['/index.html', '/try.css', '/try.js', '/sw.js', '/milagu-demo.zip', '/favicon.ico']);
+const SHELL_FILES = new Set(['/index.html', '/try.css', '/try.js', '/sw.js', '/milagu-demo.zip', '/favicon.ico', '/favicon.svg']);
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));

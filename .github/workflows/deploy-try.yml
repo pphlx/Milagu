@@ -72,8 +72,9 @@ jobs:
           EOF
           (cd /tmp/try-build && ./node_modules/.bin/vite build)
           cp -r /tmp/try-build/out/* build-try/vendor/
-          # Copy static shell, Service Worker, headers, and freshly packed demo archive.
+          # Copy static shell, favicon, Service Worker, headers, and freshly packed demo archive.
           cp try/index.html try/try.css try/try.js try/sw.js try/_headers build-try/
+          cp modules/cms/views/admin/assets/favicon.svg build-try/favicon.svg
           cp dist/milagu-demo.zip build-try/milagu-demo.zip
           echo "=== Output sizes ==="
           ls -lh build-try/ build-try/vendor/
