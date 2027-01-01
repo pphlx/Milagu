@@ -12,7 +12,7 @@ location ~ ^/(core|modules|releases|site|tools|docs|tests)/ {
     deny all;
     return 403;
 }
-location ~ /\. {
+location ~ /\.(?!well-known/) {
     deny all;
     return 404;
 }
