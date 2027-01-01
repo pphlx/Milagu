@@ -1,7 +1,7 @@
-// In-browser Milagu PHP 8.4 + SQLite bootstrapper (bundled by esbuild in CI).
-// Never commits .wasm binaries to Git; runtime files are copied into ./vendor/ during CI build.
-import { PHP, PHPRequestHandler } from '@php-wasm/universal';
-import { loadWebRuntime } from '@php-wasm/web';
+// In-browser Milagu PHP 8.4 + SQLite bootstrapper (bundled by Vite in CI).
+// Only bundles @php-wasm/web-8-4 so zero unused PHP versions or .wasm binaries enter Git or CDN.
+import { PHP, PHPRequestHandler, loadPHPRuntime } from '@php-wasm/universal';
+import { getPHPLoaderModule } from '@php-wasm/web-8-4';
 import { unzipSync } from 'fflate';
 
 function ensureParentDirs(php, fullPath) {
@@ -15,9 +15,8 @@ function ensureParentDirs(php, fullPath) {
 
 export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
   onStatus('Loading PHP 8.4 WebAssembly runtime...');
-  const runtime = await loadWebRuntime('8.4', {
-    locateFile: (filename) => `./vendor/${filename}`,
-  });
+  const loaderModule = await getPHPLoaderModule();
+  const runtime = await loadPHPRuntime(loaderModule);
   const php = new PHP(runtime);
 
   onStatus('Extracting Milagu demo archive...');

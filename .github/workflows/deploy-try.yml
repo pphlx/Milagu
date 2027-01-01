@@ -40,20 +40,31 @@ jobs:
         if: steps.guard.outputs.configured == 'true'
         run: php tools/pack-demo.php
 
-      - name: Bundle @php-wasm/web runtime (kept out of Git)
+      - name: Bundle @php-wasm/web-8-4 runtime with Vite (kept out of Git)
         if: steps.guard.outputs.configured == 'true'
         run: |
           mkdir -p /tmp/try-build build-try/vendor
-          npm --prefix /tmp/try-build install --no-save @php-wasm/web @php-wasm/universal @php-wasm/web-8-4 fflate esbuild
+          npm --prefix /tmp/try-build install --no-save @php-wasm/universal @php-wasm/web-8-4 fflate vite
           cp try/src/php-wasm-entry.js /tmp/try-build/entry.js
-          /tmp/try-build/node_modules/.bin/esbuild \
-            /tmp/try-build/entry.js \
-            --bundle --format=esm --platform=browser --target=es2022 --minify \
-            --loader:.wasm=copy --loader:.data=copy \
-            --outdir=build-try/vendor \
-            --entry-names=php-wasm
-          # Copy WASM & data binaries required at runtime by @php-wasm/web-8-4.
-          find /tmp/try-build/node_modules/@php-wasm/web-8-4 -type f \( -name '*.wasm' -o -name '*.data' -o -name '*.js' \) -exec cp {} build-try/vendor/ \;
+          cat > /tmp/try-build/vite.config.mjs <<'EOF'
+          import { defineConfig } from 'vite';
+          export default defineConfig({
+            base: '/vendor/',
+            build: {
+              target: 'es2022',
+              outDir: 'out',
+              emptyOutDir: true,
+              assetsDir: '',
+              lib: {
+                entry: './entry.js',
+                formats: ['es'],
+                fileName: () => 'php-wasm.js',
+              },
+            },
+          });
+          EOF
+          (cd /tmp/try-build && ./node_modules/.bin/vite build)
+          cp -r /tmp/try-build/out/* build-try/vendor/
           # Copy static shell, Service Worker, headers, and freshly packed demo archive.
           cp try/index.html try/try.css try/try.js try/sw.js try/_headers build-try/
           cp dist/milagu-demo.zip build-try/milagu-demo.zip
