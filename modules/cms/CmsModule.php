@@ -1172,11 +1172,15 @@ final class CmsModule implements ModuleInterface
             return $user;
         }
         $pending = [];
-        if ($this->migrator !== null && $this->migrationsDir !== '') {
-            try {
-                $pending = $this->migrator->pending($this->migrationsDir);
-            } catch (\Throwable) {
-                $pending = [];
+        if ($this->migrator !== null) {
+            foreach ($this->discoverModuleMigrations() as $slug => $dir) {
+                try {
+                    foreach ($this->migrator->pendingFor($slug, $dir) as $mName) {
+                        $pending[] = "{$slug}:{$mName}";
+                    }
+                } catch (\Throwable) {
+                    // Skip unreadable module migration track safely.
+                }
             }
         }
         $details = $this->deploy->listReleaseDetails();
@@ -1189,18 +1193,60 @@ final class CmsModule implements ModuleInterface
         if ($user instanceof Response) {
             return $user;
         }
-        if ($this->migrator === null || $this->migrationsDir === '') {
+        if ($this->migrator === null) {
             Flash::set('error', 'Migration runner is not configured.');
             return Response::redirect('/admin/releases');
         }
         try {
-            $ran = $this->migrator->migrate($this->migrationsDir);
+            $ran = [];
+            foreach ($this->discoverModuleMigrations() as $slug => $dir) {
+                foreach ($this->migrator->migrateFor($slug, $dir) as $mName) {
+                    $ran[] = "{$slug}:{$mName}";
+                }
+            }
             $this->audit->record((string) $user['email'], 'db.migrated', '', ['applied' => $ran]);
-            Flash::set('success', $ran === [] ? 'Database is already up to date.' : 'Applied ' . count($ran) . ' migration(s): ' . implode(', ', $ran));
+            Flash::set('success', $ran === [] ? 'All module databases are already up to date.' : 'Applied ' . count($ran) . ' migration(s): ' . implode(', ', $ran));
         } catch (\Throwable $e) {
             Flash::set('error', 'Migration failed: ' . $e->getMessage());
         }
         return Response::redirect('/admin/releases');
+    }
+
+    /** @return array<string, string> Map of module slug => migrations directory. */
+    private function discoverModuleMigrations(): array
+    {
+        $out = [];
+        $modulesRoot = $this->migrationsDir !== '' ? dirname($this->migrationsDir, 2) : '';
+        if ($modulesRoot !== '' && is_dir($modulesRoot)) {
+            $entries = scandir($modulesRoot) ?: [];
+            sort($entries);
+            foreach ($entries as $entry) {
+                if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                    continue;
+                }
+                $manifestPath = $modulesRoot . '/' . $entry . '/module.json';
+                if (!is_file($manifestPath)) {
+                    continue;
+                }
+                $manifest = json_decode((string) file_get_contents($manifestPath), true);
+                if (!is_array($manifest)) {
+                    continue;
+                }
+                $slug = (string) ($manifest['slug'] ?? $entry);
+                $migRel = (string) ($manifest['database']['migrationsDir'] ?? 'migrations');
+                if (str_contains($migRel, '..') || str_contains($migRel, '\\') || str_starts_with($migRel, '/')) {
+                    continue;
+                }
+                $dir = $modulesRoot . '/' . $entry . '/' . $migRel;
+                if (is_dir($dir)) {
+                    $out[$slug] = $dir;
+                }
+            }
+        }
+        if ($out === [] && $this->migrationsDir !== '' && is_dir($this->migrationsDir)) {
+            $out['cms'] = $this->migrationsDir;
+        }
+        return $out;
     }
 
     private function handleRollbackRelease(Request $request): Response

@@ -35,7 +35,7 @@
     </div>
     <div class="mlg-table-wrap">
       <table class="mlg-table">
-        <thead><tr><th>Release ID</th><th>Commit</th><th>Deployed (UTC)</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Release ID</th><th>Commit</th><th>Deployed</th><th>Status</th><th></th></tr></thead>
         <tbody>
           {| if (empty($releaseDetails)): |}
             <tr><td colspan="5" class="mlg-empty">No atomic releases deployed yet (running direct checkout).</td></tr>
@@ -44,7 +44,7 @@
               <tr>
                 <td><code class="inline">{|= htmlspecialchars((string)$rel['id'], ENT_QUOTES, 'UTF-8') |}</code></td>
                 <td class="mono mlg-muted">{|= htmlspecialchars(($rel['commit'] ?? '') !== '' ? substr((string)$rel['commit'], 0, 7) : '—', ENT_QUOTES, 'UTF-8') |}</td>
-                <td class="mono mlg-muted">{|= htmlspecialchars(($rel['deployedAt'] ?? '') !== '' ? gmdate('Y-m-d H:i', strtotime((string)$rel['deployedAt']) ?: time()) . ' UTC' : '—', ENT_QUOTES, 'UTF-8') |}</td>
+                <td class="mono mlg-muted">{| if (($rel['deployedAt'] ?? '') !== ''): $tsUtc = gmdate('Y-m-d H:i', strtotime((string)$rel['deployedAt']) ?: time()) . ' UTC'; |}<time data-utc="{|= htmlspecialchars((string)$rel['deployedAt'], ENT_QUOTES, 'UTF-8') |}" title="{|= htmlspecialchars($tsUtc, ENT_QUOTES, 'UTF-8') |}">{|= htmlspecialchars($tsUtc, ENT_QUOTES, 'UTF-8') |}</time>{| else: |}—{| endif; |}</td>
                 <td>
                   {| if ((string)$rel['id'] === (string)$activeRelease): |}
                     <span class="mlg-badge emerald">Active</span>
@@ -68,4 +68,5 @@
       </table>
     </div>
   </div>
+  <script src="/admin-assets/local-time.js" defer is:inline></script>
 </AdminLayout>

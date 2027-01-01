@@ -17,6 +17,7 @@ final class ThemeLoader
     public function __construct(
         private readonly string $themesDir,
         private readonly string $milaguVersion,
+        private readonly ?string $overridesDir = null,
     ) {
     }
 
@@ -291,7 +292,7 @@ final class ThemeLoader
             if (BlockValidator::validate($data, $schema) !== []) {
                 continue;
             }
-            $viewPath = $this->themeDir($slug) . '/views/' . (string) $defs[$type]['view'];
+            $viewPath = $this->resolveViewPath($slug, (string) $defs[$type]['view']);
             $out .= self::renderIsolated($viewPath, $ctx, $data);
         }
 
@@ -317,9 +318,23 @@ final class ThemeLoader
         }
         $baseFile = (string) $layouts['base'];
 
-        $viewsDir = $this->themeDir($slug) . '/views/';
-        $contentHtml = self::renderIsolated($viewsDir . $innerFile, $ctx, ['blocksHtml' => $extraBlocksHtml]);
-        return self::renderIsolated($viewsDir . $baseFile, $ctx, ['contentHtml' => $contentHtml]);
+        $contentHtml = self::renderIsolated($this->resolveViewPath($slug, $innerFile), $ctx, ['blocksHtml' => $extraBlocksHtml]);
+        return self::renderIsolated($this->resolveViewPath($slug, $baseFile), $ctx, ['contentHtml' => $contentHtml]);
+    }
+
+    /**
+     * Resolves a view file, preferring optional child-theme overrides under
+     * site/overrides/themes/<slug>/views/<rel> so official theme updates stay safe.
+     */
+    public function resolveViewPath(string $slug, string $rel): string
+    {
+        if (self::isSafeRelativePath($rel) && $this->overridesDir !== null && $this->overridesDir !== '') {
+            $override = rtrim($this->overridesDir, '\\/') . '/' . $slug . '/views/' . $rel;
+            if (is_file($override)) {
+                return $override;
+            }
+        }
+        return $this->themeDir($slug) . '/views/' . $rel;
     }
 
     public function themeDir(string $slug): string

@@ -39,7 +39,7 @@
           <div class="mg-layer-row">
             <span class="mg-layer-name">modules/*</span>
             <span class="mg-layer-desc">Commerce, LMS, Billing, Streaming</span>
-            <span class="mg-chip mg-chip-amber">Contract v1</span>
+            <span class="mg-chip mg-chip-emerald">v1.0 Live</span>
           </div>
           <div class="mg-layer-row">
             <span class="mg-layer-name">themes/*</span>
@@ -123,7 +123,7 @@
 
     <div class="mg-tab-panel" data-mg-panel="commerce" role="tabpanel">
       <div>
-        <span class="mg-badge-road">Module Roadmap · Phase 4a</span>
+        <span class="mg-badge-live">Live in v1.0</span>
         <h3 class="mg-h2" style="margin-top:0;font-size:1.75rem">Merchants, products, cart &amp; orders</h3>
         <p style="margin:0;color:var(--mg-ink-soft)">
           Sell digital or physical goods directly alongside your blog, courses, or client portal — without bolting on heavy third-party store plugins that degrade every request.
@@ -149,7 +149,7 @@
 
     <div class="mg-tab-panel" data-mg-panel="lms" role="tabpanel">
       <div>
-        <span class="mg-badge-road">Module Roadmap · Phase 4b</span>
+        <span class="mg-badge-live">Live in v1.0</span>
         <h3 class="mg-h2" style="margin-top:0;font-size:1.75rem">Courses, cohorts, quizzes &amp; certificates</h3>
         <p style="margin:0;color:var(--mg-ink-soft)">
           Run a full academy or paid training site inside the same Milagu installation that hosts your marketing pages, blog, and video delivery.
@@ -173,7 +173,7 @@ Theme Slot: layouts.course, layouts.lesson</code></pre>
 
     <div class="mg-tab-panel" data-mg-panel="billing" role="tabpanel">
       <div>
-        <span class="mg-badge-road">Module Roadmap · Phase 4c</span>
+        <span class="mg-badge-live">Live in v1.0</span>
         <h3 class="mg-h2" style="margin-top:0;font-size:1.75rem">Subscriptions, invoices, tickets &amp; provisioning</h3>
         <p style="margin:0;color:var(--mg-ink-soft)">
           A clean, modern replacement for legacy hosting/SaaS billing panels — with strict RBAC, audit logs, and optional dedicated database isolation for compliance.
@@ -196,7 +196,7 @@ DB_BILLING_DSN=mysql:host=billing-db;dbname=billing</code></pre>
 
     <div class="mg-tab-panel" data-mg-panel="streaming" role="tabpanel">
       <div>
-        <span class="mg-badge-road">Module Roadmap · Phase 4d</span>
+        <span class="mg-badge-live">Live in v1.0</span>
         <h3 class="mg-h2" style="margin-top:0;font-size:1.75rem">Video &amp; audio streaming with signed paywalls</h3>
         <p style="margin:0;color:var(--mg-ink-soft)">
           Milagu runs the catalog, access control, paywalls, and expiring signed playback URLs — offloading heavy transcoding and egress natively to object storage and HLS CDNs.

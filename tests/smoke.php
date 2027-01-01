@@ -1339,4 +1339,47 @@ assertTrue($sRepo->hasAccess($vRow, 'vip@example.com'), 'Streaming auto-grants a
 $strAdminHtml = \Milagu\Modules\Streaming\StreamingViews::admin($sRepo->listVideos(null), $sRepo->listEntitlements(10), 'csrf-tok');
 assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $strAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $strAdminHtml), 'Streaming admin view passes strict CSP');
 
+// 32. Phase 5: Child-theme overrides, Apps sidebar nav, local-time releases & Live v1.0 category badges
+$ovThemes = $tmpDir . '/ov_themes';
+$ovOverrides = $tmpDir . '/ov_overrides';
+@mkdir($ovThemes . '/official-t/views', 0750, true);
+@mkdir($ovOverrides . '/official-t/views', 0750, true);
+file_put_contents($ovThemes . '/official-t/theme.json', (string) json_encode([
+    'slug' => 'official-t',
+    'name' => 'Official',
+    'version' => '1.0.0',
+    'category' => 'cms',
+    'origin' => 'official',
+    'contractVersion' => 1,
+    'requiresMilagu' => '>=1.0.0',
+    'layouts' => ['base' => 'base.php', 'page' => 'page.php', 'error' => 'error.php'],
+]));
+file_put_contents($ovThemes . '/official-t/views/base.php', 'BASE[<?= $contentHtml ?>]');
+file_put_contents($ovThemes . '/official-t/views/page.php', 'OFFICIAL-PAGE');
+file_put_contents($ovThemes . '/official-t/views/error.php', 'ERR');
+file_put_contents($ovOverrides . '/official-t/views/page.php', 'CHILD-OVERRIDE-PAGE');
+$ovLoader = new \Milagu\Core\Contract\ThemeLoader($ovThemes, '1.0.0', $ovOverrides);
+$ovHtml = $ovLoader->render('official-t', 'page', new \Milagu\Core\Contract\ViewContext([], [], [], null, [], null, '', [], [], 'official-t'));
+assertTrue($ovHtml === 'BASE[CHILD-OVERRIDE-PAGE]', 'ThemeLoader resolves site/overrides/themes child-theme view while keeping official base view');
+
+$relHtml = \Milagu\Modules\Cms\AdminViews::releases(
+    ['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'],
+    'csrf-tok',
+    ['r-33-f98ce8f'],
+    'r-33-f98ce8f',
+    [],
+    [['id' => 'r-33-f98ce8f', 'commit' => 'f98ce8f', 'deployedAt' => '2027-01-01T10:30:00Z']],
+);
+assertTrue(
+    str_contains($relHtml, 'data-utc="2027-01-01T10:30:00Z"')
+    && str_contains($relHtml, '/admin-assets/local-time.js')
+    && str_contains($relHtml, '/admin/commerce')
+    && str_contains($relHtml, '/admin/lms')
+    && str_contains($relHtml, '/admin/billing')
+    && str_contains($relHtml, '/admin/streaming'),
+    'Releases view uses local-time.js and Admin sidebar links all 4 app modules'
+);
+$homeV5 = $themes->render('milagu-org', 'home', $flagshipCtx, '');
+assertTrue(!str_contains($homeV5, 'Module Roadmap · Phase 4'), 'milagu-org homepage marks all 5 categories Live in v1.0');
+
 echo "ALL SMOKE TESTS PASSED\n";

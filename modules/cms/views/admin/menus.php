@@ -59,6 +59,26 @@
         </div>
 
         <div class="mlg-nav-group">
+          <div class="mlg-nav-label">Apps</div>
+          <a class="mlg-nav-item" href="/admin/commerce">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+            <span>Commerce</span>
+          </a>
+          <a class="mlg-nav-item" href="/admin/lms">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+            <span>Courses (LMS)</span>
+          </a>
+          <a class="mlg-nav-item" href="/admin/billing">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            <span>Billing</span>
+          </a>
+          <a class="mlg-nav-item" href="/admin/streaming">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+            <span>Streaming</span>
+          </a>
+        </div>
+
+        <div class="mlg-nav-group">
           <div class="mlg-nav-label">Management</div>
           <a class="mlg-nav-item <?php echo ($activeNav ?? '') === 'users' ? 'active' : ''; ?>" href="/admin/users">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -228,7 +248,11 @@
         <a class="mlg-cmd-item" href="/admin/users">Users <span>Team &amp; Roles</span></a>
         <a class="mlg-cmd-item" href="/admin/agents">AI Agents <span>API Keys &amp; MCP</span></a>
         <a class="mlg-cmd-item" href="/admin/releases">Deployments <span>Releases &amp; Rollback</span></a>
-        <a class="mlg-cmd-item" href="/admin/settings">Settings <span>Identity &amp; Password</span></a>
+        <a class="mlg-cmd-item" href="/admin/settings">Settings <span>Identity &amp; Mail</span></a>
+        <a class="mlg-cmd-item" href="/admin/commerce">Commerce <span>Shop &amp; Orders</span></a>
+        <a class="mlg-cmd-item" href="/admin/lms">Courses (LMS) <span>Lessons &amp; Certificates</span></a>
+        <a class="mlg-cmd-item" href="/admin/billing">Billing <span>Plans, Invoices &amp; Tickets</span></a>
+        <a class="mlg-cmd-item" href="/admin/streaming">Streaming <span>Video &amp; Audio</span></a>
         <a class="mlg-cmd-item" href="/sitemap.xml" target="_blank">Sitemap XML <span>SEO</span></a>
       </div>
     </div>

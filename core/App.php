@@ -103,7 +103,7 @@ final class App
         $mail = MailRouter::fromEnv($env, $rootDir, $audit);
         $audience = AudienceManager::fromEnv($env, $rootDir);
         $auth = new Auth($db, $audit);
-        $themes = new ThemeLoader($codeDir . '/themes', self::VERSION);
+        $themes = new ThemeLoader($codeDir . '/themes', self::VERSION, $rootDir . '/site/overrides/themes');
         $themeInstaller = new ThemeInstaller($codeDir . '/themes', self::VERSION);
         $media = new MediaManager($db, $rootDir . '/site/uploads');
         $deploy = new DeployReceiver(
