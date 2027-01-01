@@ -5,12 +5,36 @@ import { getPHPLoaderModule } from '@php-wasm/web-8-4';
 import { unzipSync } from 'fflate';
 
 function ensureParentDirs(php, fullPath) {
-  const idx = fullPath.lastIndexOf('/');
-  if (idx <= 0) return;
-  const dir = fullPath.slice(0, idx);
-  if (!php.fileExists(dir)) {
-    php.mkdir(dir);
+  const parts = fullPath.split('/').filter(Boolean);
+  parts.pop();
+  let cur = '';
+  for (const part of parts) {
+    cur += '/' + part;
+    if (!php.fileExists(cur)) {
+      php.mkdir(cur);
+    }
   }
+}
+
+function guessMime(path) {
+  const ext = (path.split('.').pop() || '').toLowerCase();
+  const map = {
+    css: 'text/css; charset=UTF-8',
+    js: 'application/javascript; charset=UTF-8',
+    mjs: 'application/javascript; charset=UTF-8',
+    svg: 'image/svg+xml',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    ico: 'image/x-icon',
+    woff2: 'font/woff2',
+    woff: 'font/woff',
+    json: 'application/json; charset=UTF-8',
+    txt: 'text/plain; charset=UTF-8',
+  };
+  return map[ext] || 'application/octet-stream';
 }
 
 export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
@@ -21,14 +45,26 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
 
   onStatus('Extracting Milagu demo archive...');
   const files = unzipSync(new Uint8Array(zipArrayBuffer));
+  // Index theme & admin static assets directly in JS so CSS/JS/SVG/fonts always return 200 instantly
+  // (bypasses PHPRequestHandler's static-extension 404 behavior outside /www/public).
+  const staticAssets = new Map();
   php.mkdir('/www');
-  for (const [relPath, bytes] of Object.entries(files)) {
+  for (const [relPathRaw, bytes] of Object.entries(files)) {
+    const relPath = relPathRaw.replace(/^\/+/, '');
     if (!relPath || relPath.endsWith('/') || relPath.includes('..')) {
       continue;
     }
-    const target = `/www/${relPath.replace(/^\/+/, '')}`;
+    const target = `/www/${relPath}`;
     ensureParentDirs(php, target);
     php.writeFile(target, bytes);
+
+    const themeMatch = relPath.match(/^themes\/([a-z0-9-]+)\/assets\/(.+)$/);
+    if (themeMatch) {
+      staticAssets.set(`/theme-assets/${themeMatch[1]}/${themeMatch[2]}`, bytes);
+    } else if (relPath.startsWith('modules/cms/views/admin/assets/')) {
+      const assetRel = relPath.slice('modules/cms/views/admin/assets/'.length);
+      staticAssets.set(`/admin-assets/${assetRel}`, bytes);
+    }
   }
 
   // Ensure writable runtime directories exist inside the virtual filesystem.
@@ -71,13 +107,30 @@ export async function startMilaguSandbox(zipArrayBuffer, onStatus = () => {}) {
   // Serialize PHP executions (single-threaded WASM instance).
   let queue = Promise.resolve();
   const handleRequest = (req) => {
+    const reqUrl = req.url || '/';
+    const pathname = reqUrl.split('?')[0].split('#')[0];
+
+    // Fast path: serve /theme-assets/* and /admin-assets/* straight from memory.
+    if ((req.method || 'GET').toUpperCase() === 'GET' && staticAssets.has(pathname)) {
+      const raw = staticAssets.get(pathname);
+      const copy = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+      return Promise.resolve({
+        status: 200,
+        headers: [
+          ['Content-Type', guessMime(pathname)],
+          ['Cross-Origin-Resource-Policy', 'same-origin'],
+          ['Cache-Control', 'no-store'],
+        ],
+        body: copy,
+      });
+    }
+
     const task = queue.then(async () => {
       const headers = { ...(req.headers || {}) };
       const jar = cookieHeader();
       if (jar) {
         headers.cookie = jar;
       }
-      const reqUrl = req.url || '/';
       const bodyBytes = req.body && req.body.byteLength > 0 ? new Uint8Array(req.body) : undefined;
       const response = await handler.request({
         method: req.method || 'GET',
