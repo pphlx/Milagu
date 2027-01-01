@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/module.schema.json",
+  "title": "Milagu Module Manifest (Contract v1)",
+  "description": "Strict domain-module contract for Milagu vertical applications (cms, commerce, lms, billing, streaming, custom). Modules own their prefixed tables/migrations, never join another module's tables directly, and communicate via idempotent Core domain events.",
+  "type": "object",
+  "required": [
+    "slug",
+    "name",
+    "version",
+    "category",
+    "contractVersion",
+    "requiresMilagu",
+    "entrypoint",
+    "database"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$",
+      "description": "Unique module identifier, e.g. 'cms', 'commerce', 'lms', 'billing', 'streaming'."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "category": {
+      "type": "string",
+      "enum": ["cms", "commerce", "lms", "billing", "streaming", "media", "docs", "app"]
+    },
+    "origin": {
+      "type": "string",
+      "enum": ["official", "custom"],
+      "default": "custom",
+      "description": "Ownership lane for updates. Official modules receive signed patch updates; custom modules are preserved across core patches."
+    },
+    "contractVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "requiresMilagu": {
+      "type": "string",
+      "description": "SemVer range supported by this module, e.g. '>=1.0.0 <2.0.0'."
+    },
+    "entrypoint": {
+      "type": "object",
+      "required": ["class", "file"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_\\\\]+$",
+          "description": "FQCN implementing Core ModuleInterface."
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9/_-]+\\.php$",
+          "description": "Relative path to entrypoint PHP file inside modules/<slug>/."
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": ["tablePrefix", "migrationsDir"],
+      "additionalProperties": false,
+      "description": "3-layer DB isolation config: single DB with strict prefix/schema by default, optional DB_<MODULE>_DSN override in site/.env.",
+      "properties": {
+        "tablePrefix": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,23}_$",
+          "description": "Mandatory table prefix owned exclusively by this module (e.g. 'cms_', 'lms_', 'billing_')."
+        },
+        "migrationsDir": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9/_-]+$",
+          "description": "Relative path inside modules/<slug>/ containing forward-only numbered migrations."
+        },
+        "pgSchema": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "description": "Optional PostgreSQL schema name for DB-level namespace isolation."
+        },
+        "envDsnKey": {
+          "type": "string",
+          "pattern": "^DB_[A-Z0-9_]+_DSN$",
+          "description": "Optional site/.env key allowing this module to run on its own dedicated DB server (e.g. 'DB_BILLING_DSN')."
+        }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "description": "RBAC and Agent API scopes owned by this module (format '<module>:<action>').",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]{1,31}:[a-z][a-z0-9_-]{1,31}$"
+      },
+      "uniqueItems": true
+    },
+    "adminNav": {
+      "type": "array",
+      "description": "Admin sidebar entries contributed by this module.",
+      "items": {
+        "type": "object",
+        "required": ["label", "href"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 48 },
+          "href": { "type": "string", "pattern": "^/admin(/[a-zA-Z0-9/_-]*)?$" },
+          "icon": { "type": "string", "maxLength": 32 },
+          "group": { "type": "string", "maxLength": 32 },
+          "permission": { "type": "string", "maxLength": 64 },
+          "order": { "type": "integer", "minimum": 0, "maximum": 9999 }
+        }
+      }
+    },
+    "publicRoutes": {
+      "type": "array",
+      "description": "Declared public route prefixes owned by this module for conflict detection and docs.",
+      "items": {
+        "type": "object",
+        "required": ["method", "path"],
+        "additionalProperties": false,
+        "properties": {
+          "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+          "path": { "type": "string", "pattern": "^/.*" },
+          "description": { "type": "string", "maxLength": 160 }
+        }
+      }
+    },
+    "themeSlots": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Presentation slots expected from the active Contract v1 theme.",
+      "properties": {
+        "requiredLayouts": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}$" },
+          "uniqueItems": true
+        },
+        "optionalLayouts": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}$" },
+          "uniqueItems": true
+        },
+        "menus": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_]{2,32}$" },
+          "uniqueItems": true
+        },
+        "blocks": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,48}$" },
+          "uniqueItems": true
+        }
+      }
+    },
+    "events": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Domain events for decoupled cross-module communication (zero cross-module SQL joins).",
+      "properties": {
+        "emits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "version"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_.]*$"
+              },
+              "version": { "type": "integer", "minimum": 1 },
+              "description": { "type": "string", "maxLength": 160 }
+            }
+          }
+        },
+        "listens": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["event", "handler"],
+            "additionalProperties": false,
+            "properties": {
+              "event": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_.]*$"
+              },
+              "handler": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_\\\\]+::[A-Za-z_][A-Za-z0-9_]*$"
+              },
+              "idempotent": { "type": "boolean", "default": true }
+            }
+          }
+        }
+      }
+    },
+    "agentTools": {
+      "type": "array",
+      "description": "Lane A HTTP REST/MCP tools exposed automatically in /.well-known/milagu-mcp.json.",
+      "items": {
+        "type": "object",
+        "required": ["name", "method", "path", "scope", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+          "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+          "path": { "type": "string", "pattern": "^/api/v1/agent/.*" },
+          "scope": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{1,31}:[a-z][a-z0-9_-]{1,31}$" },
+          "description": { "type": "string", "maxLength": 200 }
+        }
+      }
+    }
+  }
+}

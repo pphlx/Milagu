@@ -49,14 +49,36 @@ site-root/
 
 ### Golden Isolation Rules
 1. **Themes never access** PDO/SQL, `site/.env`, filesystem secrets, or internal `core/` classes.
-2. **Core updates only replace `core/`** (and run forward-only DB migrations after an automatic backup snapshot).
+2. **Core updates only replace `core/`** (and official `modules/` when opted in), running forward-only per-module DB migrations after an automatic backup snapshot. Custom `themes/<slug>/`, custom `modules/<slug>/`, and `site/` are preserved and **never** block `core/` security patches.
 3. **Code vs. Data separation:** Git tracks code, themes, and schema migrations. Live production data (`site/storage/`, `site/uploads/`, orders, users) is never overwritten by staging promotes.
+4. **Always `Managed` by default:** Every production site (including `milagu.org`) stays in `Managed` mode on an immutable, PQC-signed `core/`. Full design and domain customization happen in `themes/` and `modules/`, not by forking `core/`.
 
 ---
 
-## 2. Theme Contract v1 (`theme.json` + View Context)
+## 1.5 Module Contract v1 & 3-Layer Database Isolation
+
+Every vertical application module (`cms`, `commerce`, `lms`, `billing`, `streaming`, or custom) must ship a `module.json` validated against [`module.schema.json`](module.schema.json).
+
+### 3-Layer Database Isolation
+1. **Prefixed Namespaces in 1 DB (Default — Shared-Hosting Safe):** Every module exclusively owns its table prefix (`cms_`, `commerce_`, `lms_`, `billing_`, `streaming_`) — and its own PostgreSQL schema on Postgres — with an independent `(module, version)` migration track. Installing or upgrading one module never touches another module's tables.
+2. **Optional Separate DB per Module (Scale / Compliance Mode):** Any module can optionally declare its own DSN override in `site/.env` (e.g., `DB_BILLING_DSN`, `DB_STREAMING_DSN`). Core's `DatabaseRegistry` returns `$db->for($module)` — the shared default PDO handle if unset, or a dedicated PDO connection if configured.
+3. **Zero Cross-Module SQL — Idempotent Domain Events:** Modules never `JOIN` another module's tables directly. Cross-module workflows (e.g., `billing.invoice.paid` → `lms` enrollment, `commerce` fulfillment, `streaming` entitlement) run through Core's idempotent event bus/outbox so the exact same module code works on both 1-DB shared hosting and multi-DB enterprise deployments.
+
+### Theme Switching Rule
+- **Switching a theme triggers zero DB migrations — ever.** Core only runs a dry-run compatibility check (verifying required layouts/slots against installed modules) before flipping `activeTheme`. Migrations run only when `core` or a `module` is installed or upgraded.
+
+---
+
+## 2. Theme Contract v1 (v1.1 Additive Extensions — `theme.json` + View Context)
 
 All themes must pass validation against [`theme.schema.json`](theme.schema.json) before activation.
+
+### v1.1 Additive Capabilities (Non-Breaking)
+- Categories cover the full platform surface: `cms`, `docs`, `billing`, `commerce`, `lms`, `streaming`, `media`, `app`.
+- `origin` (`"official"` | `"custom"`) distinguishes bundled themes from site-owned themes preserved across Core patches.
+- `supportedModules` declares which modules a theme explicitly supports for dry-run compatibility checks.
+- `pageLayouts` and `sectionPresets` allow rich multi-section landing pages and category views (shop catalog, course/lesson, billing portal, video player) with zero SQL in themes.
+- Theme updates support **in-place updates** and **preview-before-activate** against real live site data.
 
 ### Activation Checks
 1. `contractVersion === 1`
@@ -144,6 +166,14 @@ Milagu intentionally omits a bloated drag-and-drop visual builder. Instead, it p
 | `publish` | `publish:approve` | Atomically promotes a draft revision and regenerates static HTML cache |
 | `rollback` | `rollback:run` | Restores any previous content revision or release pointer |
 
+### Two-Tier Agent Lanes (Freedom Without RCE Risk)
+Milagu separates live operational changes from code/design authoring so agents get maximum power without exposing production PHP execution:
+
+| Lane | Transport | What the Agent Controls | Safety Model |
+| :--- | :--- | :--- | :--- |
+| **Lane A — Live Ops & Content** | Production HTTP REST + MCP (`/.well-known/milagu-mcp.json`) | Pages, posts, blocks, presets, menus, SEO, media, brand tokens, settings, and module records (products, courses, invoices, videos) | Scoped bearer keys, revisions, signed preview URLs, rollback. **Never writes or executes raw `.php` on production.** |
+| **Lane B — Design & App Builder** | Git + PPHLX CI + Signed `/_milagu/deploy` (or validated Theme Pack ZIP) | Full site design (`.pphx` layouts, CSS/JS/SVG, custom blocks) and custom modules (`themes/<slug>/`, `modules/<slug>/`) | Never edits `core/`. Compiled ahead-of-time, signed, previewable, atomically swapped with 1-click rollback. |
+
 ### Template Editing Without Runtime Overhead
 - **Content/token edits** save directly and regenerate static HTML cache in pure PHP (milliseconds).
 - **Layout/CSS/`.pphx`/`.mdhx` edits** happen locally (`git clone`), via the Web Portal editor, or via an Agent — always compiled ahead-of-time via CI (with optional in-browser `pphlx.wasm` live preview) and deployed through `/_milagu/deploy`.
@@ -180,9 +210,19 @@ Importing on a new host verifies checksums, restores content/media/data, and rew
 
 ---
 
-## 8. Module Roadmap
+## 8. Module Roadmap & Delivery Phases
 
+### Vertical Application Modules
 1. **`cms` (v1 proving ground):** Pages, posts, collections, menus, SEO, `.md`/`.mdhx` + validated blocks, static HTML cache, theme switcher, 2 reference themes to prove 1-click zero-breakage switching.
-2. **`billing`:** Clients, plans, invoices, recurring cron runner, payment gateways, tickets, provisioning hooks.
-3. **`commerce`:** Products, variants, cart, checkout, orders, tax/shipping.
-4. **`media`:** Libraries, signed URLs, access control/paywall (external FFmpeg/CDN for HLS transcoding).
+2. **`commerce`:** Products, variants, inventory, cart, checkout, orders, tax/shipping, payment adapter hooks.
+3. **`lms`:** Courses, sections, lessons, enrollments, quizzes, progress tracking, certificates.
+4. **`billing`:** Clients, plans, recurring invoices, cron runner, tickets, provisioning hooks (WHMCS replacement).
+5. **`streaming` / `media`:** Video/audio libraries, signed expiring playback URLs, paywalls, external HLS/CDN storage adapters (R2/S3/Bunny/Cloudflare Stream — no FFmpeg transcoding on shared hosting).
+
+### Delivery Phases
+- **Phase 0 — Lock Blueprint:** `SPEC.md`, `module.schema.json`, `theme.schema.json` v1.1.
+- **Phase 1 — Module Contract v1 & 3-Layer DB Foundation:** `DatabaseRegistry`, per-module `Migrator`, `EventBus`/outbox, `ModuleLoader`, refactor `cms` to run 100% through `module.json`.
+- **Phase 2 — Theme Contract v1.1 & Update Boundary:** In-place theme updates, dry-run preview-before-activate, composable landing/category layouts, `DeployReceiver` separation for `core/` vs. site-owned `themes/` and `modules/`.
+- **Phase 3 — Flagship `milagu-org` Theme (Lane B Dogfooding):** Dedicated `.pphx` platform showcase deployed via signed webhook on `Managed` `core/`.
+- **Phase 4 — Category Modules:** Build `commerce`, `lms`, `billing`, and `streaming` running simultaneously on 1 DB (with optional per-module DSN split verified).
+- **Phase 5 — Signed Patch & Ecosystem Distribution:** PQC `ML-DSA-65` signed update feed, 1-click Admin updater with backup/health-check/auto-rollback, optional `site/overrides/` child-theme layer.

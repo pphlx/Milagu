@@ -42,7 +42,22 @@
     },
     "category": {
       "type": "string",
-      "enum": ["cms", "docs", "billing", "commerce", "media", "app"]
+      "enum": ["cms", "docs", "billing", "commerce", "lms", "streaming", "media", "app"]
+    },
+    "origin": {
+      "type": "string",
+      "enum": ["official", "custom"],
+      "default": "custom",
+      "description": "Official themes ship with Milagu releases; custom themes are preserved across Core patch updates."
+    },
+    "supportedModules": {
+      "type": "array",
+      "description": "Module slugs this theme explicitly provides layouts/styles for (checked during theme switch dry-run).",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+      },
+      "uniqueItems": true
     },
     "contractVersion": {
       "type": "integer",
@@ -63,10 +78,52 @@
       "properties": {
         "base": { "type": "string" },
         "home": { "type": "string" },
+        "landing": { "type": "string" },
         "page": { "type": "string" },
         "post": { "type": "string" },
         "archive": { "type": "string" },
+        "catalog": { "type": "string" },
+        "product": { "type": "string" },
+        "cart": { "type": "string" },
+        "checkout": { "type": "string" },
+        "course": { "type": "string" },
+        "lesson": { "type": "string" },
+        "portal": { "type": "string" },
+        "player": { "type": "string" },
         "error": { "type": "string" }
+      }
+    },
+    "pageLayouts": {
+      "type": "object",
+      "description": "Named per-page layout overrides selectable from content metadata or Lane A Agent API.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "view"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "view": { "type": "string", "pattern": "^[a-zA-Z0-9/_-]+\\.php$" }
+        }
+      }
+    },
+    "sectionPresets": {
+      "type": "object",
+      "description": "Named ordered block compositions for one-click landing or category pages (declarative, zero SQL).",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "blocks"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "description": { "type": "string", "maxLength": 160 },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{1,48}$"
+            }
+          }
+        }
       }
     },
     "menus": {
