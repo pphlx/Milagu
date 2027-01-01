@@ -1125,4 +1125,54 @@ $flagshipHtml = $themes->render('milagu-org', 'home', $flagshipCtx, '');
 assertTrue(str_contains($flagshipHtml, 'One clean core for every web app you ship.'), 'milagu-org renders flagship platform hero');
 assertTrue(str_contains($flagshipHtml, '/theme-assets/milagu-org/theme.js') && !preg_match('/<script(?![^>]*\bsrc=)/i', $flagshipHtml) && !preg_match('/\bon[a-z]+\s*=/i', $flagshipHtml), 'milagu-org satisfies strict CSP (zero inline JS or event handlers)');
 
+// 26e. 3-column SEO blog post layout: adjacent prev/next, related posts, left/right rails & strict CSP
+$repo->saveDraft('post', 'seo-post-1', 'First Scaling Guide', "## Step One\nHello.\n## Step Two\nMore.", [], 'owner@example.com', 's1');
+$repo->publish('seo-post-1', null, 'owner@example.com');
+$repo->saveDraft('post', 'seo-post-2', 'Second Scaling Guide', "## Intro\nBody.\n## Next\nDetails.", [], 'owner@example.com', 's2');
+$repo->publish('seo-post-2', null, 'owner@example.com');
+$repo->saveDraft('post', 'seo-post-3', 'Third Scaling Guide', "## Part A\nText.\n## Part B\nEnd.", [], 'owner@example.com', 's3');
+$repo->publish('seo-post-3', null, 'owner@example.com');
+$mid = $repo->findBySlug('seo-post-2');
+assertTrue($mid !== null, 'Middle blog post published');
+$adj = $repo->findAdjacentPosts('seo-post-2', (string) ($mid['published_at'] ?? ''), (int) $mid['id']);
+assertTrue(($adj['prev']['slug'] ?? '') === 'seo-post-1' && ($adj['next']['slug'] ?? '') === 'seo-post-3', 'findAdjacentPosts returns chronological prev and next');
+$rel = $repo->findRelatedPosts('seo-post-2', 'Second Scaling Guide', 3);
+assertTrue(count($rel) >= 2 && !in_array('seo-post-2', array_column($rel, 'slug'), true), 'findRelatedPosts excludes current post and returns relevant posts');
+$postPage = $mid;
+$postPage['html'] = \Milagu\Core\Content\Markdown::render((string) $mid['body_md']);
+$postPage['prev'] = $adj['prev'];
+$postPage['next'] = $adj['next'];
+$postPage['related'] = $rel;
+$postPage['read_minutes'] = 2;
+$postCtx = new \Milagu\Core\Contract\ViewContext(
+    ['name' => 'Milagu', 'tagline' => 'Modular PHP', 'version' => '1.0.0'],
+    $themes->resolveTokens('milagu-org'),
+    [
+        'header' => [['label' => 'Blog', 'url' => '/blog']],
+        'sidebar_left' => [['label' => 'Docs', 'url' => '/docs']],
+        'sidebar_right' => [['label' => 'GitHub', 'url' => 'https://github.com/pphlx/Milagu']],
+        'footer' => [],
+    ],
+    $postPage,
+    [],
+    null,
+    '',
+    ['home' => '/', 'blog' => '/blog'],
+    ['css' => ['/theme-assets/milagu-org/theme.css'], 'js' => ['/theme-assets/milagu-org/theme.js']],
+    'milagu-org',
+);
+$postHtml = $themes->render('milagu-org', 'post', $postCtx, '');
+assertTrue(
+    str_contains($postHtml, 'data-mg-toc')
+    && str_contains($postHtml, 'mg-rail-left')
+    && str_contains($postHtml, 'mg-rail-right')
+    && str_contains($postHtml, 'data-slot="sidebar_right_ad"')
+    && str_contains($postHtml, '/blog/seo-post-1')
+    && str_contains($postHtml, '/blog/seo-post-3')
+    && str_contains($postHtml, 'Keep reading')
+    && !preg_match('/<script(?![^>]*\bsrc=)/i', $postHtml)
+    && !preg_match('/\bon[a-z]+\s*=/i', $postHtml),
+    '3-column post layout renders TOC, rails, ad slot, prev/next, related posts and passes strict CSP'
+);
+
 echo "ALL SMOKE TESTS PASSED\n";

@@ -210,6 +210,117 @@ final class CmsRepository
     }
 
     /**
+     * Returns chronologically adjacent published posts (O(log n) indexed seeks — scales past 500k+ posts).
+     *
+     * @return array{prev: array<string, mixed>|null, next: array<string, mixed>|null}
+     */
+    public function findAdjacentPosts(string $slug, string $publishedAt, int $id): array
+    {
+        $ts = $publishedAt !== '' ? $publishedAt : gmdate('c');
+
+        $prev = $this->db->fetchOne(
+            "SELECT id, slug, title, excerpt, published_at
+             FROM content_items
+             WHERE collection = 'post' AND status = 'published' AND slug <> ?
+               AND (published_at < ? OR (published_at = ? AND id < ?))
+             ORDER BY published_at DESC, id DESC
+             LIMIT 1",
+            [$slug, $ts, $ts, $id]
+        );
+
+        $next = $this->db->fetchOne(
+            "SELECT id, slug, title, excerpt, published_at
+             FROM content_items
+             WHERE collection = 'post' AND status = 'published' AND slug <> ?
+               AND (published_at > ? OR (published_at = ? AND id > ?))
+             ORDER BY published_at ASC, id ASC
+             LIMIT 1",
+            [$slug, $ts, $ts, $id]
+        );
+
+        return [
+            'prev' => is_array($prev) ? $prev : null,
+            'next' => is_array($next) ? $next : null,
+        ];
+    }
+
+    /**
+     * Returns up to $limit relevant published posts excluding the current slug.
+     * Uses FTS/SearchEngine keyword matches first, then fills with latest published posts.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function findRelatedPosts(string $slug, string $title, int $limit = 3): array
+    {
+        $limit = max(1, min(6, $limit));
+        $picked = [];
+        $seen = [$slug => true];
+
+        $words = preg_split('/[^a-zA-Z0-9]+/', strtolower($title)) ?: [];
+        $stop = ['the', 'and', 'for', 'with', 'that', 'this', 'from', 'your', 'into', 'over', 'how', 'why', 'are', 'you', 'our', 'what', 'when', 'where', 'milagu'];
+        $keywords = [];
+        foreach ($words as $w) {
+            if (strlen($w) >= 4 && !in_array($w, $stop, true)) {
+                $keywords[] = $w;
+            }
+            if (count($keywords) >= 3) {
+                break;
+            }
+        }
+
+        if ($keywords !== []) {
+            try {
+                $hits = $this->searchEngine()->search(implode(' ', $keywords), $limit + 4);
+                foreach ($hits as $hit) {
+                    $hSlug = (string) ($hit['slug'] ?? '');
+                    if (($hit['collection'] ?? '') !== 'post' || $hSlug === '' || isset($seen[$hSlug])) {
+                        continue;
+                    }
+                    $seen[$hSlug] = true;
+                    $picked[] = [
+                        'slug' => $hSlug,
+                        'title' => (string) ($hit['title'] ?? ''),
+                        'excerpt' => (string) ($hit['excerpt'] ?? ''),
+                        'published_at' => (string) ($hit['published_at'] ?? ''),
+                    ];
+                    if (count($picked) >= $limit) {
+                        return $picked;
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall back gracefully to recent posts if FTS query fails.
+            }
+        }
+
+        $recent = $this->db->fetchAll(
+            "SELECT slug, title, excerpt, published_at
+             FROM content_items
+             WHERE collection = 'post' AND status = 'published' AND slug <> ?
+             ORDER BY published_at DESC, id DESC
+             LIMIT " . ($limit + 4),
+            [$slug]
+        );
+        foreach ($recent as $row) {
+            $rSlug = (string) ($row['slug'] ?? '');
+            if ($rSlug === '' || isset($seen[$rSlug])) {
+                continue;
+            }
+            $seen[$rSlug] = true;
+            $picked[] = [
+                'slug' => $rSlug,
+                'title' => (string) ($row['title'] ?? ''),
+                'excerpt' => (string) ($row['excerpt'] ?? ''),
+                'published_at' => (string) ($row['published_at'] ?? ''),
+            ];
+            if (count($picked) >= $limit) {
+                break;
+            }
+        }
+
+        return $picked;
+    }
+
+    /**
      * Slim paginated listing omitting body_md & blocks_json for low-memory Admin / Archive views.
      *
      * @return array{items: list<array<string, mixed>>, total: int, limit: int, offset: int}

@@ -46,4 +46,52 @@
       }).catch(() => {});
     });
   });
+
+  // Auto-generated sticky Table of Contents + scroll-spy (pure DOM APIs, strict CSP safe)
+  const articleBody = document.querySelector('[data-mg-article-body]');
+  const tocNav = document.querySelector('[data-mg-toc]');
+  const tocWrap = document.querySelector('[data-mg-toc-wrap]');
+  if (articleBody && tocNav && tocWrap) {
+    const headings = Array.from(articleBody.querySelectorAll('h2, h3'));
+    if (headings.length >= 2) {
+      const used = new Map();
+      const linkMap = new Map();
+
+      headings.forEach((h) => {
+        const text = (h.textContent || '').trim();
+        if (!text) return;
+        let id = h.id || text.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 64);
+        if (!id) id = 'section';
+        const count = used.get(id) || 0;
+        used.set(id, count + 1);
+        if (count > 0) id = `${id}-${count + 1}`;
+        h.id = id;
+
+        const a = document.createElement('a');
+        a.href = `#${id}`;
+        a.textContent = text;
+        a.className = h.tagName === 'H3' ? 'mg-toc-link mg-toc-h3' : 'mg-toc-link';
+        tocNav.appendChild(a);
+        linkMap.set(id, a);
+      });
+
+      if (linkMap.size >= 2) {
+        tocWrap.hidden = false;
+        const firstLink = linkMap.values().next().value;
+        if (firstLink) firstLink.classList.add('is-active');
+
+        if ('IntersectionObserver' in window) {
+          const observer = new IntersectionObserver((entries) => {
+            const visible = entries.filter((e) => e.isIntersecting);
+            if (!visible.length) return;
+            const id = visible[0].target.id;
+            linkMap.forEach((el, key) => {
+              el.classList.toggle('is-active', key === id);
+            });
+          }, { rootMargin: '-88px 0px -65% 0px', threshold: 0.1 });
+          headings.forEach((h) => { if (h.id) observer.observe(h); });
+        }
+      }
+    }
+  }
 })();

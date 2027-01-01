@@ -26,12 +26,15 @@
   "sectionPresets": {
     "platform_launch": { "label": "Platform Showcase", "blocks": ["hero", "features"] }
   },
-  "menus": ["header", "footer"],
+  "menus": ["header", "footer", "sidebar_left", "sidebar_right"],
   "tokens": {
     "accentColor": { "type": "color", "label": "Primary Brand Color", "default": "#0f172a" },
     "highlightColor": { "type": "color", "label": "Highlight Accent", "default": "#c2410c" },
     "surfaceColor": { "type": "color", "label": "Page Background", "default": "#ffffff" },
-    "inkColor": { "type": "color", "label": "Primary Text", "default": "#0f172a" }
+    "inkColor": { "type": "color", "label": "Primary Text", "default": "#0f172a" },
+    "blogCtaHeading": { "type": "string", "label": "Blog Sidebar CTA Title", "default": "Build on Milagu" },
+    "blogCtaBody": { "type": "string", "label": "Blog Sidebar CTA Text", "default": "Fast modular PHP apps on shared hosting, Docker, or VPS." },
+    "blogCtaButton": { "type": "string", "label": "Blog Sidebar CTA Button", "default": "Get Started" }
   },
   "blocks": {
     "hero": {

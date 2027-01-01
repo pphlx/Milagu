@@ -276,12 +276,37 @@ final class CmsModule implements ModuleInterface
         }
 
         $item['html'] = Markdown::render((string) ($item['body_md'] ?? ''));
+        if ($layout === 'post') {
+            $item = $this->enrichPostData($item);
+        }
         $ctx = $this->buildContext($themeSlug, $item, []);
         $blocksHtml = $this->themes->renderBlocks($themeSlug, $item['blocks'] ?? [], $ctx);
         $html = $this->themes->render($themeSlug, $layout, $ctx, $blocksHtml);
 
         $this->cache->put($cacheKey, $html);
         return Response::html($html, 200, ['X-Milagu-Cache' => 'MISS']);
+    }
+
+    /**
+     * Attaches O(log n) prev/next links, relevant posts, and read time for blog post layouts.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private function enrichPostData(array $item): array
+    {
+        $slug = (string) ($item['slug'] ?? '');
+        $title = (string) ($item['title'] ?? '');
+        $publishedAt = (string) ($item['published_at'] ?? $item['updated_at'] ?? '');
+        $id = (int) ($item['id'] ?? 0);
+
+        $adj = $this->repo->findAdjacentPosts($slug, $publishedAt, $id);
+        $item['prev'] = $adj['prev'];
+        $item['next'] = $adj['next'];
+        $item['related'] = $this->repo->findRelatedPosts($slug, $title, 3);
+        $words = str_word_count(strip_tags((string) ($item['html'] ?? '')));
+        $item['read_minutes'] = max(1, (int) ceil($words / 220));
+        return $item;
     }
 
     private function renderSearch(Request $request): Response
@@ -418,6 +443,9 @@ final class CmsModule implements ModuleInterface
         }
         $item['html'] = Markdown::render((string) ($item['body_md'] ?? ''));
         $layout = $slug === 'home' ? 'home' : ((string) $item['collection'] === 'post' ? 'post' : 'page');
+        if ($layout === 'post') {
+            $item = $this->enrichPostData($item);
+        }
         $ctx = $this->buildContext($theme, $item, []);
         $blocksHtml = $this->themes->renderBlocks($theme, $item['blocks'] ?? [], $ctx);
 
