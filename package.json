@@ -5,7 +5,9 @@
   "description": "Milagu — Modular PHP Web Application Platform powered by PPHLX",
   "scripts": {
     "dev": "pphlx dev",
-    "build": "pphlx build",
+    "build": "npm --prefix modules/cms/admin-src run build",
+    "pack": "php tools/pack.php",
+    "build:release": "npm run build && php tools/pack.php",
     "test": "php tests/smoke.php"
   }
 }

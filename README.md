@@ -21,7 +21,8 @@
 
 Milagu runs on **shared hosting**, **VPS (Nginx/Apache/Caddy + PHP-FPM)**, **Docker**, and **Traefik v3**:
 
-- **Shared Hosting (zero-CLI):** Upload repo files, point document root to `public/`, open `/install`, and copy [`.github/workflows/deploy.example.yml`](.github/workflows/deploy.example.yml) for signed atomic deploys.
+- **Shared Hosting (zero-CLI, one-extract):** Run `npm run build:release` (or `php tools/pack.php`) to produce `dist/milagu-shared-hosting-v1.0.0.zip` (maps `public/` → `public_html/` with Unix `0755`/`0644` modes). Upload it into `domains/<yourdomain>/` (DirectAdmin) or `/home/<user>/` (cPanel), extract, remove any leftover default `public_html/index.html`, open `/install`, and copy [`.github/workflows/deploy.example.yml`](.github/workflows/deploy.example.yml) for signed atomic deploys.
+- **VPS / Standard Release Archive:** `dist/milagu-v1.0.0.zip` keeps `public/` for Nginx/Apache/Caddy and custom docroot setups.
 - **Docker (standalone):** Run `docker compose up -d --build` using [`Dockerfile`](Dockerfile) + [`docker-compose.yml`](docker-compose.yml) (PHP `8.5` + Apache + MySQL `8.4` + named volumes for `site/` and `releases/`), then open `http://127.0.0.1:8080/install`.
 - **Docker + Traefik v3 (auto HTTPS / Let's Encrypt):** Use [`docker-compose.traefik.yml`](docker-compose.traefik.yml) + [`docs/traefik.yml.example`](docs/traefik.yml.example). Set `MILAGU_DOMAIN`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, and `TRUSTED_PROXIES`.
 - **VPS (Nginx + PHP-FPM):** Use [`docs/nginx.conf.example`](docs/nginx.conf.example).

@@ -409,7 +409,7 @@ HTML;
 <div class="card">
   <h1>{$name} is live</h1>
   <p>Installer is now locked. Sign in with <strong>{$email}</strong>.</p>
-  <p><strong>Save your Deploy Secret once</strong> (add it as <code class="inline-code">DEPLOY_SECRET</code> in GitHub Actions for zero-cPanel deploys to <code class="inline-code">/_milagu/deploy</code>):</p>
+  <p><strong>Save your Deploy Secret once</strong> (add it as <code class="inline-code">MILAGU_DEPLOY_SECRET</code> in GitHub Actions alongside <code class="inline-code">MILAGU_DEPLOY_URL</code> for zero-cPanel deploys to <code class="inline-code">/_milagu/deploy</code>):</p>
   <code>{$secret}</code>
   <a class="btn" href="/admin">Open Admin</a>
   <a class="btn" href="/" style="background:#334155;color:#f8fafc">View Site</a>

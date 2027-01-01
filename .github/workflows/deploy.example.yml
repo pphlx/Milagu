@@ -35,7 +35,7 @@ jobs:
         run: |
           RELEASE_ID="r-${{ github.run_number }}-${GITHUB_SHA::7}"
           echo "RELEASE_ID=$RELEASE_ID" >> "$GITHUB_ENV"
-          zip -r release.zip core/ themes/ modules/ public/ -x '*.git*'
+          zip -r release.zip core/ themes/ modules/ public/ -x '*.git*' 'modules/cms/admin-src/*'
           echo "ARCHIVE_SHA=$(sha256sum release.zip | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - name: Send signed HTTPS deploy to /_milagu/deploy
@@ -54,7 +54,7 @@ jobs:
             --rawfile b64 release.b64 \
             '{releaseId:$rid, commit:$commit, sha256:$sha, archiveBase64:$b64}' > payload.json
           SIG=$( (printf '%s.%s.' "$TS" "$NONCE"; cat payload.json) | openssl dgst -sha256 -hmac "$DEPLOY_SECRET" | awk '{print $2}')
-          curl -fsSL -X POST "$DEPLOY_URL" \
+          curl -fsSL -w "\n" -X POST "$DEPLOY_URL" \
             -H "Content-Type: application/json" \
             -H "X-Milagu-Timestamp: $TS" \
             -H "X-Milagu-Nonce: $NONCE" \
