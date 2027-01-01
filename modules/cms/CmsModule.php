@@ -645,12 +645,23 @@ final class CmsModule implements ModuleInterface
         $mediaCount = count($this->media->listAll());
         $userCount = count($this->auth->listUsers());
 
+        $activeSlug = $this->repo->activeTheme();
+        $activeThemeName = ucfirst($activeSlug);
+        try {
+            $m = $this->themes->loadManifest($activeSlug);
+            if (!empty($m['name']) && is_string($m['name'])) {
+                $activeThemeName = $m['name'];
+            }
+        } catch (\Throwable) {
+            // Fall back to slug label if manifest is missing.
+        }
+
         return Response::html(AdminViews::dashboard(
             user: $user,
             csrf: Csrf::token(),
             phpCheck: PhpSecurityGate::evaluate(),
             integrity: $this->integrity->verify(),
-            activeTheme: $this->repo->activeTheme(),
+            activeTheme: $activeThemeName,
             releases: $this->deploy->listReleases(),
             activeRelease: $this->deploy->activeRelease(),
             recentAudit: $this->audit->recent(10),

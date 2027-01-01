@@ -174,7 +174,7 @@
         <div class="mlg-card-head">
           <div>
             <h2 class="mlg-card-title">Brand Tokens</h2>
-            <p class="mlg-card-sub">Live overrides for <strong><?php echo htmlspecialchars((string)$activeTheme, ENT_QUOTES, 'UTF-8'); ?></strong>.</p>
+            <p class="mlg-card-sub">Live overrides for <strong><?php $activeLabel = (string)$activeTheme; foreach (($themes ?? []) as $__th) { if (($__th['slug'] ?? '') === $activeTheme && !empty($__th['name'])) { $activeLabel = (string)$__th['name']; break; } } ?><?php echo htmlspecialchars($activeLabel, ENT_QUOTES, 'UTF-8'); ?></strong>.</p>
           </div>
         </div>
         <form method="post" action="/admin/themes/tokens">
