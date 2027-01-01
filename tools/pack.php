@@ -43,6 +43,7 @@ $include = [
     'modules/commerce',
     'modules/lms',
     'modules/billing',
+    'modules/streaming',
     'public',
     'themes',
     'tools',

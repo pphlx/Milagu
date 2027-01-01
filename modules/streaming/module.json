@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/module.schema.json",
+  "slug": "streaming",
+  "name": "Video & Audio Streaming",
+  "version": "1.0.0",
+  "description": "Video/audio catalog, paywalls, signed expiring HLS/CDN playback URLs, and EventBus-driven subscriber entitlements.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "streaming",
+  "origin": "official",
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "entrypoint": {
+    "class": "Milagu\\Modules\\Streaming\\StreamingModule",
+    "file": "StreamingModule.php"
+  },
+  "database": {
+    "tablePrefix": "streaming_",
+    "migrationsDir": "migrations",
+    "pgSchema": "streaming",
+    "envDsnKey": "DB_STREAMING_DSN"
+  },
+  "permissions": [
+    "streaming:read",
+    "streaming:write"
+  ],
+  "adminNav": [
+    { "label": "Streaming", "href": "/admin/streaming", "group": "Apps", "order": 140 }
+  ],
+  "publicRoutes": [
+    { "method": "GET", "path": "/watch", "description": "Video and audio catalog" },
+    { "method": "GET", "path": "/watch/{slug}", "description": "Player page with paywall and signed HLS URL" }
+  ],
+  "themeSlots": {
+    "requiredLayouts": ["base", "page", "error"],
+    "optionalLayouts": ["player"]
+  },
+  "events": {
+    "emits": [
+      { "name": "streaming.video.published", "version": 1, "description": "Fired when a video item is published." },
+      { "name": "streaming.entitlement.granted", "version": 1, "description": "Fired when a viewer gains access to a gated stream." }
+    ],
+    "listens": [
+      { "event": "commerce.order.paid", "handler": "Milagu\\Modules\\Streaming\\StreamingModule::onCommerceOrderPaid", "idempotent": true },
+      { "event": "billing.invoice.paid", "handler": "Milagu\\Modules\\Streaming\\StreamingModule::onBillingInvoicePaid", "idempotent": true }
+    ]
+  },
+  "agentTools": [
+    { "name": "streaming_list_videos", "scope": "streaming:read", "method": "GET", "path": "/api/v1/agent/streaming/videos", "description": "List videos/streams in the library." },
+    { "name": "streaming_save_video", "scope": "streaming:write", "method": "POST", "path": "/api/v1/agent/streaming/videos/save", "description": "Create or update a stream pointing at an external HLS/CDN URL." },
+    { "name": "streaming_list_entitlements", "scope": "streaming:read", "method": "GET", "path": "/api/v1/agent/streaming/entitlements", "description": "List granted stream entitlements." },
+    { "name": "streaming_grant_entitlement", "scope": "streaming:write", "method": "POST", "path": "/api/v1/agent/streaming/entitlements/grant", "description": "Grant a viewer email access to a gated stream." }
+  ]
+}

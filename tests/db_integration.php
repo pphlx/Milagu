@@ -99,4 +99,13 @@ $sub = $bilRepo->createSubscriptionInvoice('ci-pro', 'client@milagu.org', 'CI Cl
 $paid = $bilRepo->markInvoicePaid((string) $sub['invoice']['invoice_number']);
 assertDb($paid['newlyPaid'] && ($paid['invoice']['status'] ?? '') === 'paid', "Billing invoice creation & markPaid works on {$db->driver}");
 
+// Streaming module isolated migration + signed HLS URL + entitlement check (all 5 modules coexist on 1 DB!)
+$strMigDir = $root . '/modules/streaming/migrations';
+$strRan = $migrator->migrateFor('streaming', $strMigDir);
+assertDb(count($strRan) === 1 && $migrator->pendingFor('streaming', $strMigDir) === [], "Streaming migration ran cleanly on {$db->driver}");
+$strRepo = new \Milagu\Modules\Streaming\StreamingRepository($db);
+$vid = $strRepo->saveVideo(['slug' => 'ci-keynote', 'title' => 'CI Keynote', 'stream_url' => 'https://cdn.example.com/keynote.m3u8', 'access_mode' => 'subscriber']);
+$strRepo->grantEntitlement($vid, 'viewer@milagu.org', 'ci');
+assertDb($strRepo->hasAccess($strRepo->findBySlug('ci-keynote') ?? [], 'viewer@milagu.org'), "Streaming entitlement gating works on {$db->driver}");
+
 echo "ALL DB INTEGRATION TESTS PASSED ({$db->driver})\n";

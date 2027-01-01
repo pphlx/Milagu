@@ -1314,4 +1314,29 @@ assertTrue($lRepo2->findEnrollment($c2, 'vip@example.com') !== null, 'Billing in
 $bilAdminHtml = \Milagu\Modules\Billing\BillingViews::admin($bRepo->listPlans(false), $bRepo->listInvoices(10), $bRepo->listTickets(10), 'csrf-tok');
 assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $bilAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $bilAdminHtml), 'Billing admin view passes strict CSP');
 
+// 31. Phase 4d Streaming module: Contract v1, paywall, signed CDN URL, EventBus & all-5-modules coexistence
+assertTrue(\Milagu\Core\Module\ModuleLoader::validateManifestFile($root . '/modules/streaming/module.json', '1.0.0') === [], 'modules/streaming/module.json passes Contract v1 validation');
+$allDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$allMig = new Migrator($allDb, $tmpDir . '/all5_bk');
+assertTrue(count($allMig->migrateFor('cms', $root . '/modules/cms/migrations')) >= 4, 'All-5 DB test: cms migrates');
+assertTrue($allMig->migrateFor('commerce', $root . '/modules/commerce/migrations') === ['001_commerce_init'], 'All-5 DB test: commerce migrates');
+assertTrue($allMig->migrateFor('lms', $root . '/modules/lms/migrations') === ['001_lms_init'], 'All-5 DB test: lms migrates');
+assertTrue($allMig->migrateFor('billing', $root . '/modules/billing/migrations') === ['001_billing_init'], 'All-5 DB test: billing migrates');
+assertTrue($allMig->migrateFor('streaming', $root . '/modules/streaming/migrations') === ['001_streaming_init'], 'All-5 DB test: streaming migrates');
+
+$sRepo = new \Milagu\Modules\Streaming\StreamingRepository($allDb);
+$cdn = new \Milagu\Modules\Streaming\HlsCdnAdapter('stream-secret');
+$vid = $sRepo->saveVideo(['slug' => 'vip-stream', 'title' => 'VIP Stream', 'stream_url' => 'https://cdn.example.com/vip.m3u8', 'access_mode' => 'subscriber']);
+$vRow = $sRepo->findBySlug('vip-stream') ?? [];
+assertTrue(!$sRepo->hasAccess($vRow, 'stranger@example.com'), 'Streaming blocks unauthorized viewer on subscriber stream');
+$signedUrl = $cdn->signPlaybackUrl('https://cdn.example.com/vip.m3u8', 600);
+assertTrue(str_contains($signedUrl, 'exp=') && str_contains($signedUrl, 'sig=') && $cdn->signPlaybackUrl('http://insecure.example.com/a.m3u8') === '', 'HlsCdnAdapter signs https URLs and rejects plain http');
+$allBus = new \Milagu\Core\Events\EventBus($allDb);
+$sMod = new \Milagu\Modules\Streaming\StreamingModule($sRepo, $cdn, $auth, $themes, $allBus, $audit, new \Milagu\Core\Http\RateLimiter($tmpDir . '/str_rl'));
+$allBus->subscribe('billing.invoice.paid', [$sMod, 'onBillingInvoicePaid'], 'str:billing');
+$allBus->emit('billing.invoice.paid', ['invoice_number' => 'INV-S1', 'customer_email' => 'vip@example.com', 'video_slug' => 'vip-stream'], 'str-inv-1');
+assertTrue($sRepo->hasAccess($vRow, 'vip@example.com'), 'Streaming auto-grants access via billing.invoice.paid EventBus (zero SQL join)');
+$strAdminHtml = \Milagu\Modules\Streaming\StreamingViews::admin($sRepo->listVideos(null), $sRepo->listEntitlements(10), 'csrf-tok');
+assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $strAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $strAdminHtml), 'Streaming admin view passes strict CSP');
+
 echo "ALL SMOKE TESTS PASSED\n";
