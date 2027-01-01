@@ -17,6 +17,8 @@ use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
 use Milagu\Core\Http\Router;
+use Milagu\Core\Mail\Audience\AudienceManager;
+use Milagu\Core\Mail\MailRouter;
 use Milagu\Core\Media\MediaManager;
 use Milagu\Core\Module\ModuleContext;
 use Milagu\Core\Module\ModuleLoader;
@@ -41,6 +43,8 @@ final class App
         public readonly IntegrityChecker $integrity,
         public readonly DeployReceiver $deploy,
         public readonly AuditLog $audit,
+        public readonly ?MailRouter $mail = null,
+        public readonly ?AudienceManager $audience = null,
     ) {
     }
 
@@ -96,6 +100,8 @@ final class App
         $dbRegistry = new DatabaseRegistry($db, $env, $rootDir);
         $migrator = new Migrator($db, $rootDir . '/site/storage/backups');
         $events = new EventBus($db);
+        $mail = MailRouter::fromEnv($env, $rootDir, $audit);
+        $audience = AudienceManager::fromEnv($env, $rootDir);
         $auth = new Auth($db, $audit);
         $themes = new ThemeLoader($codeDir . '/themes', self::VERSION);
         $themeInstaller = new ThemeInstaller($codeDir . '/themes', self::VERSION);
@@ -231,12 +237,14 @@ final class App
             previewSecret: $previewSecret,
             appUrl: $appUrl,
             trustedProxies: $trustedProxies,
+            mail: $mail,
+            audience: $audience,
         );
         $modules = new ModuleLoader($codeDir . '/modules', self::VERSION);
         $autoMigrate = $env->isDev() && $db->driver === 'sqlite';
         $modules->bootModules($moduleContext, $autoMigrate);
 
-        return new self($rootDir, $codeDir, $env, $router, $db, $dbRegistry, $events, $modules, $themes, $integrity, $deploy, $audit);
+        return new self($rootDir, $codeDir, $env, $router, $db, $dbRegistry, $events, $modules, $themes, $integrity, $deploy, $audit, $mail, $audience);
     }
 
     public function handle(Request $request): Response

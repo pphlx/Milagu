@@ -1209,4 +1209,61 @@ assertTrue($auth->verifyAgentKey($comKey['token'], 'commerce:write') !== null, '
 $comAdminHtml = \Milagu\Modules\Commerce\CommerceViews::admin($comRepo->listProducts(null), $comRepo->listOrders(10), 'csrf-tok');
 assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $comAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $comAdminHtml), 'Commerce admin view passes strict CSP');
 
+// 28. Unified MailRouter (multi-provider routing + CRLF guard) & AudienceManager (local + CSV + SSRF guard)
+$dirtyMsg = new \Milagu\Core\Mail\MailMessage("a@b.com\r\nBcc: evil@x.com", "Hello\nWorld", '<p>Hi</p>');
+assertTrue(!str_contains($dirtyMsg->to, "\r") && !str_contains($dirtyMsg->to, "\n") && !str_contains($dirtyMsg->subject, "\n"), 'MailMessage strips CRLF header injection characters');
+
+$mailLog = $tmpDir . '/mail_test.log';
+$mr = new \Milagu\Core\Mail\MailRouter('log', 'noreply@milagu.org', 'Milagu', $audit);
+$mr->registerDriver(new \Milagu\Core\Mail\Drivers\LogMailDriver($mailLog));
+$mr->route('auth', 'resend'); // unconfigured -> falls back safely to default 'log'
+$mockMailDriver = new class implements \Milagu\Core\Mail\MailDriverInterface {
+    public int $sent = 0;
+    public function id(): string { return 'mock_billing'; }
+    public function isConfigured(): bool { return true; }
+    public function send(\Milagu\Core\Mail\MailMessage $message): array {
+        $this->sent++;
+        return ['ok' => true, 'provider' => 'mock_billing', 'messageId' => 'mb_1', 'error' => ''];
+    }
+};
+$mr->registerDriver($mockMailDriver);
+$mr->route('billing', 'mock_billing');
+$authRes = $mr->send('auth', new \Milagu\Core\Mail\MailMessage('user@example.com', 'Reset', '<p>Reset</p>'));
+$bilRes = $mr->send('billing', new \Milagu\Core\Mail\MailMessage('cust@example.com', 'Invoice', '<p>INV</p>'));
+assertTrue($authRes['ok'] && $authRes['provider'] === 'log', 'MailRouter falls back safely to default log driver when routed driver is unconfigured');
+assertTrue($bilRes['ok'] && $bilRes['provider'] === 'mock_billing' && $mockMailDriver->sent === 1, 'MailRouter routes billing channel to dedicated provider');
+
+$audPath = $tmpDir . '/newsletter_smoke.jsonl';
+$audLocal = new \Milagu\Core\Mail\Audience\LocalAudienceAdapter($audPath);
+$audMgr = new \Milagu\Core\Mail\Audience\AudienceManager('local', $audLocal, true);
+$sub1 = $audMgr->subscribe('Reader@Example.com', 'intro-post');
+$sub2 = $audMgr->subscribe('reader@example.com', 'intro-post');
+assertTrue($sub1['ok'] && !$sub1['duplicate'] && $sub2['ok'] && $sub2['duplicate'], 'LocalAudienceAdapter deduplicates subscribers');
+$audMgr->subscribe('=cmd@example.com', 'evil');
+$csv = $audLocal->exportCsv();
+assertTrue(str_contains($csv, 'reader@example.com') && !str_contains($csv, '"=cmd@'), 'LocalAudienceAdapter CSV export neutralizes formula injection');
+
+assertTrue(!\Milagu\Core\Mail\Audience\WebhookAudienceAdapter::isSafeWebhookUrl('http://example.com/hook'), 'WebhookAudienceAdapter blocks plain http URL');
+assertTrue(!\Milagu\Core\Mail\Audience\WebhookAudienceAdapter::isSafeWebhookUrl('https://127.0.0.1/hook'), 'WebhookAudienceAdapter blocks loopback IP');
+assertTrue(!\Milagu\Core\Mail\Audience\WebhookAudienceAdapter::isSafeWebhookUrl('https://169.254.169.254/latest/meta-data/'), 'WebhookAudienceAdapter blocks cloud metadata IP');
+assertTrue(\Milagu\Core\Mail\Audience\WebhookAudienceAdapter::isSafeWebhookUrl('https://hooks.example.com/newsletter'), 'WebhookAudienceAdapter allows public https webhook');
+
+// Disabled newsletter cleanly hides form in milagu-org post.php (never looks broken)
+$noNewsCtx = new \Milagu\Core\Contract\ViewContext(
+    ['name' => 'Milagu', 'tagline' => 'Modular PHP', 'version' => '1.0.0', 'newsletter_enabled' => false],
+    $themes->resolveTokens('milagu-org'),
+    ['header' => [], 'sidebar_left' => [], 'sidebar_right' => [], 'footer' => []],
+    $postPage,
+    [],
+    null,
+    'csrf-tok',
+    ['home' => '/', 'blog' => '/blog'],
+    ['css' => ['/theme-assets/milagu-org/theme.css'], 'js' => ['/theme-assets/milagu-org/theme.js']],
+    'milagu-org',
+);
+assertTrue(!str_contains($themes->render('milagu-org', 'post', $noNewsCtx, ''), 'id="newsletter"'), 'Theme hides newsletter signup cleanly when disabled');
+
+$setHtml = \Milagu\Modules\Cms\AdminViews::settings(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', ['site_name' => 'Milagu', 'site_tagline' => ''], $mr->describe(), $audMgr->describe());
+assertTrue(str_contains($setHtml, 'Mail &amp; Delivery') && str_contains($setHtml, 'Newsletter &amp; Audience') && str_contains($setHtml, '/admin/settings/newsletter-export') && !preg_match('/<script(?![^>]*\bsrc=)/i', $setHtml), 'Settings view renders Mail & Audience cards with strict CSP');
+
 echo "ALL SMOKE TESTS PASSED\n";

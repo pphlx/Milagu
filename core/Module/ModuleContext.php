@@ -16,6 +16,8 @@ use Milagu\Core\Events\EventBus;
 use Milagu\Core\Http\DeployReceiver;
 use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Router;
+use Milagu\Core\Mail\Audience\AudienceManager;
+use Milagu\Core\Mail\MailRouter;
 use Milagu\Core\Media\MediaManager;
 use Milagu\Core\Support\AuditLog;
 use Milagu\Core\Support\IntegrityChecker;
@@ -58,6 +60,8 @@ final class ModuleContext
         public readonly string $previewSecret,
         public readonly string $appUrl,
         public readonly array $trustedProxies = [],
+        public readonly ?MailRouter $mail = null,
+        public readonly ?AudienceManager $audience = null,
     ) {
     }
 

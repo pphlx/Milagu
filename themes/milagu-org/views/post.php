@@ -97,20 +97,22 @@ $ctaUrl = !empty($rightLinks[0]['url']) ? $ctx->safeUrl((string) $rightLinks[0][
           </section>
         <?php endif; ?>
 
-        <!-- Newsletter Signup Card -->
-        <section class="mg-newsletter-card" id="newsletter" aria-label="Newsletter signup">
-          <div>
-            <h2>Get new posts in your inbox</h2>
-            <p>Practical guides on building fast PHP web apps, security updates, and Milagu releases. Zero spam.</p>
-          </div>
-          <form class="mg-newsletter-form" method="post" action="/newsletter/subscribe">
-            <input type="hidden" name="_csrf" value="<?= $ctx->e($ctx->csrf) ?>">
-            <input type="hidden" name="source" value="<?= $ctx->e((string) ($ctx->page['slug'] ?? 'blog')) ?>">
-            <input type="text" name="website" value="" tabindex="-1" autocomplete="off" class="mg-hp" aria-hidden="true">
-            <input type="email" name="email" placeholder="you@example.com" required aria-label="Email address">
-            <button class="mg-btn mg-btn-highlight" type="submit">Subscribe</button>
-          </form>
-        </section>
+        <!-- Newsletter Signup Card (hidden cleanly when disabled in site/.env) -->
+        <?php if ($ctx->site['newsletter_enabled'] ?? true): ?>
+          <section class="mg-newsletter-card" id="newsletter" aria-label="Newsletter signup">
+            <div>
+              <h2>Get new posts in your inbox</h2>
+              <p>Practical guides on building fast PHP web apps, security updates, and Milagu releases. Zero spam.</p>
+            </div>
+            <form class="mg-newsletter-form" method="post" action="/newsletter/subscribe">
+              <input type="hidden" name="_csrf" value="<?= $ctx->e($ctx->csrf) ?>">
+              <input type="hidden" name="source" value="<?= $ctx->e((string) ($ctx->page['slug'] ?? 'blog')) ?>">
+              <input type="text" name="website" value="" tabindex="-1" autocomplete="off" class="mg-hp" aria-hidden="true">
+              <input type="email" name="email" placeholder="you@example.com" required aria-label="Email address">
+              <button class="mg-btn mg-btn-highlight" type="submit">Subscribe</button>
+            </form>
+          </section>
+        <?php endif; ?>
       </article>
 
       <!-- Right Sticky Rail: Configurable Offer/CTA + Quick Links + Ad Slot -->

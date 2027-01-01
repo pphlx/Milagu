@@ -23,6 +23,9 @@ use Milagu\Core\Http\RateLimiter;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
 use Milagu\Core\Http\Router;
+use Milagu\Core\Mail\Audience\AudienceManager;
+use Milagu\Core\Mail\MailMessage;
+use Milagu\Core\Mail\MailRouter;
 use Milagu\Core\Media\MediaManager;
 use Milagu\Core\Module\ModuleContext;
 use Milagu\Core\Module\ModuleInterface;
@@ -34,6 +37,9 @@ final class CmsModule implements ModuleInterface
 {
     private readonly StaticCache $cache;
     private ?EventBus $events = null;
+    private ?MailRouter $mail = null;
+    private ?AudienceManager $audience = null;
+    private string $rootDir = '';
 
     public function __construct(
         private readonly CmsRepository $repo,
@@ -92,6 +98,9 @@ final class CmsModule implements ModuleInterface
             ), static fn (string $s): bool => $s !== '')),
         );
         $instance->events = $context->events;
+        $instance->mail = $context->mail;
+        $instance->audience = $context->audience;
+        $instance->rootDir = $context->rootDir;
         return $instance;
     }
 
@@ -254,6 +263,8 @@ final class CmsModule implements ModuleInterface
         $router->get('/admin/settings', fn (Request $r): Response => $this->adminSettings());
         $router->post('/admin/settings/save', fn (Request $r): Response => $this->handleSaveSettings($r));
         $router->post('/admin/settings/password', fn (Request $r): Response => $this->handleChangePassword($r));
+        $router->post('/admin/settings/mail-test', fn (Request $r): Response => $this->handleMailTest($r));
+        $router->get('/admin/settings/newsletter-export', fn (Request $r): Response => $this->handleNewsletterExport($r));
         $router->post('/admin/export', fn (Request $r): Response => $this->handleExport($r));
         $router->post('/admin/import', fn (Request $r): Response => $this->handleImport($r));
 
@@ -361,24 +372,27 @@ final class CmsModule implements ModuleInterface
             return $this->renderSimpleNotice('Invalid email', 'Please enter a valid email address and try again.', 422);
         }
 
-        $storeFile = dirname($this->migrationsDir !== '' ? dirname(dirname($this->migrationsDir)) : dirname(__DIR__, 2)) . '/site/storage/newsletter.jsonl';
-        // Prefer the runtime storage directory derived from the cache path (outside public_html/).
-        if ($this->appUrl !== '' || defined('MILAGU_ROOT')) {
-            $root = defined('MILAGU_ROOT') ? (string) MILAGU_ROOT : dirname($storeFile, 3);
+        $source = substr(trim((string) ($request->body['source'] ?? 'blog')), 0, 120);
+        if ($this->audience !== null) {
+            if (!$this->audience->isEnabled()) {
+                return $this->renderSimpleNotice('Newsletter disabled', 'Newsletter signups are currently paused.', 404);
+            }
+            $res = $this->audience->subscribe($email, $source);
+            if (!$res['ok']) {
+                return $this->renderSimpleNotice('Subscription unavailable', 'Unable to save your subscription right now. Please try again later.', 500);
+            }
+        } else {
+            $root = $this->rootDir !== '' ? $this->rootDir : (defined('MILAGU_ROOT') ? (string) MILAGU_ROOT : dirname(__DIR__, 2));
             $storeFile = rtrim($root, '\\/') . '/site/storage/newsletter.jsonl';
-        }
-        $dir = dirname($storeFile);
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0750, true);
-        }
-        $line = json_encode([
-            'email' => $email,
-            'source' => substr(trim((string) ($request->body['source'] ?? 'blog')), 0, 120),
-            'created_at' => gmdate('c'),
-        ], JSON_UNESCAPED_SLASHES);
-        if ($line !== false) {
-            @file_put_contents($storeFile, $line . "\n", FILE_APPEND | LOCK_EX);
-            @chmod($storeFile, 0600);
+            $dir = dirname($storeFile);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0750, true);
+            }
+            $line = json_encode(['email' => $email, 'source' => $source, 'created_at' => gmdate('c')], JSON_UNESCAPED_SLASHES);
+            if ($line !== false) {
+                @file_put_contents($storeFile, $line . "\n", FILE_APPEND | LOCK_EX);
+                @chmod($storeFile, 0600);
+            }
         }
         $this->audit->record('public', 'newsletter.subscribed', hash('sha256', $email));
         return $this->renderSimpleNotice('You are subscribed', 'Thanks for joining! We will only send useful product updates and engineering posts.', 200);
@@ -569,6 +583,7 @@ final class CmsModule implements ModuleInterface
                 'name' => $this->repo->getSetting('site_name', 'Milagu Site'),
                 'tagline' => $this->repo->getSetting('site_tagline', ''),
                 'version' => App::VERSION,
+                'newsletter_enabled' => $this->audience === null || $this->audience->isEnabled(),
             ],
             tokens: $tokens,
             menus: $this->repo->menus(),
@@ -1271,10 +1286,62 @@ final class CmsModule implements ModuleInterface
         if ($user === null) {
             return Response::redirect('/admin/login');
         }
-        return Response::html(AdminViews::settings($user, Csrf::token(), [
-            'site_name' => $this->repo->getSetting('site_name', 'Milagu Site'),
-            'site_tagline' => $this->repo->getSetting('site_tagline', ''),
-        ]));
+        return Response::html(AdminViews::settings(
+            $user,
+            Csrf::token(),
+            [
+                'site_name' => $this->repo->getSetting('site_name', 'Milagu Site'),
+                'site_tagline' => $this->repo->getSetting('site_tagline', ''),
+            ],
+            $this->mail !== null ? $this->mail->describe() : [],
+            $this->audience !== null ? $this->audience->describe() : [],
+        ));
+    }
+
+    private function handleMailTest(Request $request): Response
+    {
+        $user = $this->requireRole(['admin'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
+        }
+        $to = trim((string) ($request->body['to'] ?? ''));
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            Flash::set('error', 'Please enter a valid recipient email address.');
+            return Response::redirect('/admin/settings');
+        }
+        if ($this->mail === null) {
+            Flash::set('error', 'Mail router is not initialized.');
+            return Response::redirect('/admin/settings');
+        }
+        $res = $this->mail->send('default', new MailMessage(
+            to: $to,
+            subject: 'Milagu Test Email',
+            html: '<p>Your Milagu mail configuration is working cleanly.</p>',
+            text: 'Your Milagu mail configuration is working cleanly.',
+        ));
+        if ($res['ok']) {
+            Flash::set('success', "Test email sent via '{$res['provider']}' (id: {$res['messageId']}).");
+        } else {
+            Flash::set('error', "Test email failed ({$res['provider']}): {$res['error']}");
+        }
+        return Response::redirect('/admin/settings');
+    }
+
+    private function handleNewsletterExport(Request $request): Response
+    {
+        $user = $this->requireRole(['admin'], $request, false);
+        if ($user instanceof Response) {
+            return $user;
+        }
+        $csv = $this->audience !== null
+            ? $this->audience->local()->exportCsv()
+            : "email,source,status,created_at\n";
+        $this->audit->record((string) $user['email'], 'newsletter.exported', 'csv');
+        return new Response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="milagu-subscribers-' . gmdate('Ymd') . '.csv"',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
     private function handleSaveSettings(Request $request): Response

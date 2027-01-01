@@ -221,8 +221,10 @@ final class AdminViews
     /**
      * @param array<string, mixed> $user
      * @param array<string, string> $settings
+     * @param array<string, mixed> $mailStatus
+     * @param array<string, mixed> $audienceStatus
      */
-    public static function settings(array $user, string $csrf, array $settings): string
+    public static function settings(array $user, string $csrf, array $settings, array $mailStatus = [], array $audienceStatus = []): string
     {
         return self::render('settings', [
             'pageTitle' => 'Settings — Milagu',
@@ -231,6 +233,8 @@ final class AdminViews
             'user' => $user,
             'csrf' => $csrf,
             'settings' => $settings,
+            'mailStatus' => $mailStatus,
+            'audienceStatus' => $audienceStatus,
         ]);
     }
 
