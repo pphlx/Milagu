@@ -83,6 +83,8 @@ final class CmsModule
         $router->post('/admin/content/preview-md', fn (Request $r): Response => $this->handlePreviewMarkdown($r));
         $router->get('/admin/menus', fn (Request $r): Response => $this->adminMenus());
         $router->post('/admin/menus/add', fn (Request $r): Response => $this->handleAddMenuItem($r));
+        $router->post('/admin/menus/update', fn (Request $r): Response => $this->handleUpdateMenuItem($r));
+        $router->post('/admin/menus/reorder', fn (Request $r): Response => $this->handleReorderMenus($r));
         $router->post('/admin/menus/delete', fn (Request $r): Response => $this->handleDeleteMenuItem($r));
         $router->get('/admin/media', fn (Request $r): Response => $this->adminMedia());
         $router->post('/admin/media/upload', fn (Request $r): Response => $this->handleUploadMedia($r));
@@ -714,6 +716,10 @@ final class CmsModule
         $label = trim((string) ($request->body['label'] ?? ''));
         $url = trim((string) ($request->body['url'] ?? ''));
         $order = (int) ($request->body['sort_order'] ?? 10);
+        if (preg_match('/^[a-z0-9][a-z0-9_-]{0,30}$/', $slot) !== 1) {
+            Flash::set('error', 'Menu slot must be lowercase letters, numbers, hyphens, or underscores.');
+            return Response::redirect('/admin/menus');
+        }
         if ($label !== '' && $url !== '') {
             if (!ViewContext::isSafeUrl($url)) {
                 Flash::set('error', 'Menu URL must start with /, #, https://, http://, or mailto:.');
@@ -726,6 +732,63 @@ final class CmsModule
             Flash::set('error', 'Menu label and URL are required.');
         }
         return Response::redirect('/admin/menus');
+    }
+
+    private function handleUpdateMenuItem(Request $request): Response
+    {
+        $user = $this->requireRole(['admin', 'editor'], $request, true);
+        if ($user instanceof Response) {
+            return $user;
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        $slot = trim((string) ($request->body['slot'] ?? 'header'));
+        $label = trim((string) ($request->body['label'] ?? ''));
+        $url = trim((string) ($request->body['url'] ?? ''));
+        $order = (int) ($request->body['sort_order'] ?? 10);
+        if ($id <= 0 || $label === '' || $url === '') {
+            Flash::set('error', 'Valid menu ID, label, and URL are required.');
+            return Response::redirect('/admin/menus');
+        }
+        if (preg_match('/^[a-z0-9][a-z0-9_-]{0,30}$/', $slot) !== 1) {
+            Flash::set('error', 'Menu slot must be lowercase letters, numbers, hyphens, or underscores.');
+            return Response::redirect('/admin/menus');
+        }
+        if (!ViewContext::isSafeUrl($url)) {
+            Flash::set('error', 'Menu URL must start with /, #, https://, http://, or mailto:.');
+            return Response::redirect('/admin/menus');
+        }
+        if ($this->repo->updateMenuItem($id, $slot, $label, $url, $order)) {
+            $this->audit->record((string) $user['email'], 'menu.item_updated', (string) $id, ['slot' => $slot, 'label' => $label, 'url' => $url, 'order' => $order]);
+            Flash::set('success', "Updated menu link '{$label}'.");
+        } else {
+            Flash::set('error', 'Menu item not found.');
+        }
+        return Response::redirect('/admin/menus');
+    }
+
+    private function handleReorderMenus(Request $request): Response
+    {
+        $user = $this->auth->currentUser();
+        if ($user === null) {
+            return Response::json(['error' => 'Unauthorized'], 401);
+        }
+        $csrf = (string) ($request->body['_csrf'] ?? $request->header('x-csrf-token'));
+        if (!Csrf::verify($csrf)) {
+            return Response::json(['error' => 'Invalid CSRF token'], 403);
+        }
+        $role = strtolower((string) ($user['role'] ?? ''));
+        if (!in_array($role, ['admin', 'editor'], true)) {
+            $this->audit->record((string) ($user['email'] ?? 'unknown'), 'auth.rbac_denied', $request->path, ['role' => $role]);
+            return Response::json(['error' => 'Forbidden'], 403);
+        }
+        $rawIds = $request->body['ids'] ?? [];
+        if (!is_array($rawIds) || $rawIds === []) {
+            return Response::json(['error' => 'ids array is required.'], 422);
+        }
+        $ids = array_values(array_filter(array_map('intval', $rawIds), static fn (int $i): bool => $i > 0));
+        $this->repo->reorderMenuItems($ids);
+        $this->audit->record((string) $user['email'], 'menu.reordered', '', ['ids' => $ids]);
+        return Response::json(['ok' => true, 'ids' => $ids]);
     }
 
     private function handleDeleteMenuItem(Request $request): Response

@@ -271,6 +271,11 @@ final class App
         $router->post('/api/v1/agent/preview', $agentGuard(fn (Request $r): Response => $agent->previewUrl($r)));
         $router->post('/api/v1/agent/publish', $agentGuard(fn (Request $r): Response => $agent->publish($r)));
         $router->post('/api/v1/agent/rollback', $agentGuard(fn (Request $r): Response => $agent->rollback($r)));
+        $router->get('/api/v1/agent/menus', $agentGuard(fn (Request $r): Response => $agent->listMenus($r)));
+        $router->post('/api/v1/agent/menus/add', $agentGuard(fn (Request $r): Response => $agent->addMenuItem($r)));
+        $router->post('/api/v1/agent/menus/update', $agentGuard(fn (Request $r): Response => $agent->updateMenuItem($r)));
+        $router->post('/api/v1/agent/menus/delete', $agentGuard(fn (Request $r): Response => $agent->deleteMenuItem($r)));
+        $router->post('/api/v1/agent/menus/reorder', $agentGuard(fn (Request $r): Response => $agent->reorderMenus($r)));
 
         $cms = new CmsModule($cmsRepo, $auth, $themes, $themeInstaller, $integrity, $deploy, $exporter, $importer, $media, $audit, $limiter, $previewSecret, $rootDir . '/site/storage/cache', $migrator, $migrationsDir, $appUrl, $trustedProxies);
         $cms->register($router);

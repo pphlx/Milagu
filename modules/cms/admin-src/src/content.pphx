@@ -20,11 +20,11 @@
       <div class="mlg-form-row-3">
         <label class="mlg-field">
           <span class="mlg-field-label">Title</span>
-          <input class="mlg-input" type="text" name="title" placeholder="Introducing Our Release" required>
+          <input class="mlg-input" type="text" id="content-add-title" name="title" placeholder="Introducing Our Release" required>
         </label>
         <label class="mlg-field">
           <span class="mlg-field-label">Slug</span>
-          <input class="mlg-input mono" type="text" name="slug" placeholder="my-page" required>
+          <input class="mlg-input mono" type="text" id="content-add-slug" name="slug" placeholder="my-page" required>
         </label>
         <label class="mlg-field">
           <span class="mlg-field-label">Collection</span>
@@ -119,4 +119,5 @@
       </div>
     {| endif; |}
   </div>
+  <script src="/admin-assets/slug-autofill.js" defer is:inline></script>
 </AdminLayout>

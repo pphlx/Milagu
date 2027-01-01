@@ -94,7 +94,7 @@ final class CmsRepository
         return $menus;
     }
 
-    public function addMenuItem(string $slot, string $label, string $url, int $sortOrder = 10): void
+    public function addMenuItem(string $slot, string $label, string $url, int $sortOrder = 10): int
     {
         $menu = $this->db->fetchOne('SELECT id FROM menus WHERE slot = ?', [$slot]);
         if ($menu === null) {
@@ -107,13 +107,55 @@ final class CmsRepository
             'INSERT INTO menu_items (menu_id, label, url, sort_order) VALUES (?, ?, ?, ?)',
             [$menuId, trim($label), trim($url), $sortOrder]
         );
+        $itemId = (int) $this->db->lastInsertId();
+        $this->cache->flush();
+        return $itemId;
+    }
+
+    public function updateMenuItem(int $id, string $slot, string $label, string $url, int $sortOrder): bool
+    {
+        $existing = $this->db->fetchOne('SELECT id FROM menu_items WHERE id = ?', [$id]);
+        if ($existing === null) {
+            return false;
+        }
+        $menu = $this->db->fetchOne('SELECT id FROM menus WHERE slot = ?', [$slot]);
+        if ($menu === null) {
+            $this->db->execute('INSERT INTO menus (slot, label) VALUES (?, ?)', [$slot, ucfirst($slot) . ' Navigation']);
+            $menuId = (int) $this->db->lastInsertId();
+        } else {
+            $menuId = (int) $menu['id'];
+        }
+        $this->db->execute(
+            'UPDATE menu_items SET menu_id = ?, label = ?, url = ?, sort_order = ? WHERE id = ?',
+            [$menuId, trim($label), trim($url), $sortOrder, $id]
+        );
+        $this->cache->flush();
+        return true;
+    }
+
+    /** @param list<int> $orderedIds */
+    public function reorderMenuItems(array $orderedIds): void
+    {
+        $this->db->transaction(static function (Database $db) use ($orderedIds): void {
+            $pos = 1;
+            foreach ($orderedIds as $id) {
+                if ($id > 0) {
+                    $db->execute('UPDATE menu_items SET sort_order = ? WHERE id = ?', [$pos, $id]);
+                    $pos++;
+                }
+            }
+        });
         $this->cache->flush();
     }
 
-    public function deleteMenuItem(int $id): void
+    public function deleteMenuItem(int $id): bool
     {
-        $this->db->execute('DELETE FROM menu_items WHERE id = ?', [$id]);
-        $this->cache->flush();
+        $affected = $this->db->execute('DELETE FROM menu_items WHERE id = ?', [$id]);
+        if ($affected > 0) {
+            $this->cache->flush();
+            return true;
+        }
+        return false;
     }
 
     /** @return list<array<string, mixed>> */

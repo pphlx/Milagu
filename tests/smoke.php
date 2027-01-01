@@ -834,4 +834,28 @@ assertTrue(count($details) === 2 && $details[0]['id'] === 'r-10-bbbbbbb' && $det
 $metaCache->put('editorial:home:home', '<html>stale-v10</html>');
 assertTrue($metaDeploy->rollback('r-9-aaaaaaa', 'admin') && $metaCache->get('editorial:home:home') === null, 'DeployReceiver rollback flushes static cache');
 
+// 24o. Agent menu CRUD + reorder require menus:write scope and reject unsafe URLs
+$noMenuKey = $auth->issueAgentKey('no-menu', ['schema:read']);
+$menuKey = $auth->issueAgentKey('menu-bot', ['schema:read', 'menus:write']);
+assertTrue($agent->addMenuItem(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/menus/add', [], ['slot' => 'header', 'label' => 'Docs', 'url' => '/docs'], '', ['authorization' => 'Bearer ' . $noMenuKey['token']], '127.0.0.1'))->status === 401, 'Agent menu add denies key without menus:write');
+assertTrue($agent->addMenuItem(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/menus/add', [], ['slot' => 'header', 'label' => 'Evil', 'url' => 'javascript:alert(1)'], '', ['authorization' => 'Bearer ' . $menuKey['token']], '127.0.0.1'))->status === 422, 'Agent menu add rejects javascript: URL');
+$addMenuRes = $agent->addMenuItem(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/menus/add', [], ['slot' => 'header', 'label' => 'Security', 'url' => '/security', 'sort_order' => 5], '', ['authorization' => 'Bearer ' . $menuKey['token']], '127.0.0.1'));
+$addMenuData = json_decode($addMenuRes->body, true);
+assertTrue($addMenuRes->status === 201 && isset($addMenuData['id']), 'Agent menu add creates item with menus:write');
+$mid = (int) $addMenuData['id'];
+$updMenuRes = $agent->updateMenuItem(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/menus/update', [], ['id' => $mid, 'slot' => 'header', 'label' => 'Security Guide', 'url' => '/security', 'sort_order' => 2], '', ['authorization' => 'Bearer ' . $menuKey['token']], '127.0.0.1'));
+assertTrue($updMenuRes->status === 200, 'Agent menu update modifies existing item');
+$reorderRes = $agent->reorderMenus(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/menus/reorder', [], ['ids' => [$mid]], '', ['authorization' => 'Bearer ' . $menuKey['token']], '127.0.0.1'));
+assertTrue($reorderRes->status === 200, 'Agent menu reorder updates sort_order');
+$delMenuRes = $agent->deleteMenuItem(new \Milagu\Core\Http\Request('POST', '/api/v1/agent/menus/delete', [], ['id' => $mid], '', ['authorization' => 'Bearer ' . $menuKey['token']], '127.0.0.1'));
+assertTrue($delMenuRes->status === 200, 'Agent menu delete removes item');
+
+// 24p. Agent key permissions unchecked by default & strict CSP external JS on menus/content
+$agentsHtml = \Milagu\Modules\Cms\AdminViews::agents(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', [], Auth::AGENT_SCOPES);
+assertTrue(!str_contains($agentsHtml, ' checked>') && !str_contains($agentsHtml, ' checked '), 'Agent key scope checkboxes are unchecked by default');
+$menusHtml = \Milagu\Modules\Cms\AdminViews::menus(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', $repo->menus());
+assertTrue(str_contains($menusHtml, '/admin-assets/menus.js') && str_contains($menusHtml, 'draggable="true"') && str_contains($menusHtml, 'data-menu-edit') && !str_contains($menusHtml, '<script>'), 'Menus view uses external menus.js with drag-and-drop and Edit button');
+$contentHtml = \Milagu\Modules\Cms\AdminViews::content(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', []);
+assertTrue(str_contains($contentHtml, '/admin-assets/slug-autofill.js') && !str_contains($contentHtml, '<script>'), 'Content view loads external slug-autofill.js (strict CSP)');
+
 echo "ALL SMOKE TESTS PASSED\n";

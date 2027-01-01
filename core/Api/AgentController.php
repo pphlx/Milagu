@@ -7,6 +7,7 @@ namespace Milagu\Core\Api;
 use Milagu\Core\Auth\Auth;
 use Milagu\Core\Content\BlockValidator;
 use Milagu\Core\Contract\ThemeLoader;
+use Milagu\Core\Contract\ViewContext;
 use Milagu\Core\Http\DeployReceiver;
 use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
@@ -52,6 +53,11 @@ final class AgentController
                 ['name' => 'preview_url', 'scope' => 'theme:preview', 'method' => 'POST', 'path' => '/api/v1/agent/preview'],
                 ['name' => 'publish', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/publish'],
                 ['name' => 'rollback', 'scope' => 'rollback:run', 'method' => 'POST', 'path' => '/api/v1/agent/rollback'],
+                ['name' => 'list_menus', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/menus'],
+                ['name' => 'add_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/add'],
+                ['name' => 'update_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/update'],
+                ['name' => 'delete_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/delete'],
+                ['name' => 'reorder_menus', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/reorder'],
             ],
         ]);
     }
@@ -273,6 +279,88 @@ final class AgentController
 
         $this->audit->record($actor, 'content.rollback', $slug, ['revisionId' => $revisionId]);
         return Response::json(['ok' => true, 'slug' => $slug, 'revisionId' => $revisionId]);
+    }
+
+    public function listMenus(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'schema:read');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        return Response::json(['menus' => $this->cms->menus()]);
+    }
+
+    public function addMenuItem(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'menus:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $slot = trim((string) ($request->body['slot'] ?? 'header'));
+        $label = trim((string) ($request->body['label'] ?? ''));
+        $url = trim((string) ($request->body['url'] ?? ''));
+        $order = (int) ($request->body['sort_order'] ?? 10);
+        if (preg_match('/^[a-z0-9][a-z0-9_-]{0,30}$/', $slot) !== 1 || $label === '' || !ViewContext::isSafeUrl($url)) {
+            return Response::json(['error' => 'Valid slot, label, and safe URL are required.'], 422);
+        }
+        $id = $this->cms->addMenuItem($slot, $label, $url, $order);
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'menu.item_added', $slot, ['id' => $id, 'label' => $label, 'url' => $url]);
+        return Response::json(['ok' => true, 'id' => $id, 'slot' => $slot, 'label' => $label, 'url' => $url, 'sort_order' => $order], 201);
+    }
+
+    public function updateMenuItem(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'menus:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        $slot = trim((string) ($request->body['slot'] ?? 'header'));
+        $label = trim((string) ($request->body['label'] ?? ''));
+        $url = trim((string) ($request->body['url'] ?? ''));
+        $order = (int) ($request->body['sort_order'] ?? 10);
+        if ($id <= 0 || preg_match('/^[a-z0-9][a-z0-9_-]{0,30}$/', $slot) !== 1 || $label === '' || !ViewContext::isSafeUrl($url)) {
+            return Response::json(['error' => 'Valid id, slot, label, and safe URL are required.'], 422);
+        }
+        if (!$this->cms->updateMenuItem($id, $slot, $label, $url, $order)) {
+            return Response::json(['error' => 'Menu item not found.'], 404);
+        }
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'menu.item_updated', (string) $id, ['slot' => $slot, 'label' => $label, 'url' => $url, 'sort_order' => $order]);
+        return Response::json(['ok' => true, 'id' => $id]);
+    }
+
+    public function deleteMenuItem(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'menus:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $id = (int) ($request->body['id'] ?? 0);
+        if ($id <= 0 || !$this->cms->deleteMenuItem($id)) {
+            return Response::json(['error' => 'Menu item not found.'], 404);
+        }
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'menu.item_deleted', (string) $id);
+        return Response::json(['ok' => true, 'id' => $id]);
+    }
+
+    public function reorderMenus(Request $request): Response
+    {
+        $agent = $this->requireScope($request, 'menus:write');
+        if ($agent instanceof Response) {
+            return $agent;
+        }
+        $rawIds = $request->body['ids'] ?? [];
+        if (!is_array($rawIds) || $rawIds === []) {
+            return Response::json(['error' => 'Non-empty ids array is required.'], 422);
+        }
+        $ids = array_values(array_filter(array_map('intval', $rawIds), static fn (int $i): bool => $i > 0));
+        $this->cms->reorderMenuItems($ids);
+        $actor = 'agent:' . $agent['label'];
+        $this->audit->record($actor, 'menu.reordered', '', ['ids' => $ids]);
+        return Response::json(['ok' => true, 'ids' => $ids]);
     }
 
     /** @return array{id: int, label: string, scopes: list<string>}|Response */

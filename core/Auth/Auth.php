@@ -13,6 +13,7 @@ final class Auth
         'schema:read',
         'content:read',
         'draft:write',
+        'menus:write',
         'tokens:write',
         'theme:preview',
         'publish:approve',

@@ -141,35 +141,65 @@
         <label class="mlg-field"><span class="mlg-field-label">Sort Order</span><input class="mlg-input" type="number" name="sort_order" value="10"></label>
       </div>
       <div class="mlg-form-row">
-        <label class="mlg-field"><span class="mlg-field-label">Label</span><input class="mlg-input" type="text" name="label" placeholder="Docs" required></label>
-        <label class="mlg-field"><span class="mlg-field-label">URL</span><input class="mlg-input mono" type="text" name="url" placeholder="/docs" required></label>
+        <label class="mlg-field"><span class="mlg-field-label">Label</span><input class="mlg-input" type="text" id="menu-add-label" name="label" placeholder="Security" required></label>
+        <label class="mlg-field"><span class="mlg-field-label">URL</span><input class="mlg-input mono" type="text" id="menu-add-url" name="url" placeholder="/security" required></label>
       </div>
       <button class="mlg-btn mlg-btn-primary" type="submit">Add Link</button>
     </form>
   </div>
 
+  <div class="mlg-card" id="menu-edit-card" style="display:none;border-color:var(--blue-border)">
+    <div class="mlg-card-head">
+      <h2 class="mlg-card-title">Edit Menu Link</h2>
+      <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="button" id="menu-edit-cancel">Cancel</button>
+    </div>
+    <form method="post" action="/admin/menus/update">
+      <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
+      <input type="hidden" id="menu-edit-id" name="id" value="">
+      <div class="mlg-form-row">
+        <label class="mlg-field"><span class="mlg-field-label">Slot</span><input class="mlg-input mono" type="text" id="menu-edit-slot" name="slot" required></label>
+        <label class="mlg-field"><span class="mlg-field-label">Sort Order</span><input class="mlg-input" type="number" id="menu-edit-order" name="sort_order" required></label>
+      </div>
+      <div class="mlg-form-row">
+        <label class="mlg-field"><span class="mlg-field-label">Label</span><input class="mlg-input" type="text" id="menu-edit-label" name="label" required></label>
+        <label class="mlg-field"><span class="mlg-field-label">URL</span><input class="mlg-input mono" type="text" id="menu-edit-url" name="url" required></label>
+      </div>
+      <button class="mlg-btn mlg-btn-primary" type="submit">Save Changes</button>
+    </form>
+  </div>
+
   <div class="mlg-card">
-    <div class="mlg-card-head"><h2 class="mlg-card-title">Active Links</h2></div>
+    <div class="mlg-card-head">
+      <div>
+        <h2 class="mlg-card-title">Active Links</h2>
+        <p class="mlg-card-sub">Drag rows by the handle to reorder — saves automatically.</p>
+      </div>
+      <span class="mlg-badge plain slate" id="menu-reorder-status">Drag to reorder</span>
+    </div>
     <div class="mlg-table-wrap">
-      <table class="mlg-table">
-        <thead><tr><th>Slot</th><th>Label</th><th>URL</th><th>Order</th><th></th></tr></thead>
-        <tbody>
+      <table class="mlg-table" id="menu-table" data-csrf="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
+        <thead><tr><th style="width:36px"></th><th>Slot</th><th>Label</th><th>URL</th><th>Order</th><th style="text-align:right">Actions</th></tr></thead>
+        <tbody id="menu-tbody">
           <?php if (empty($menus)): ?>
-            <tr><td colspan="5" class="mlg-empty">No menu items configured.</td></tr>
+            <tr><td colspan="6" class="mlg-empty">No menu items configured.</td></tr>
           <?php else: ?>
             <?php foreach ($menus as $slot => $slotItems): ?>
               <?php foreach ($slotItems as $mItem): ?>
-                <tr>
+                <tr draggable="true" data-menu-id="<?php echo (int)($mItem['id'] ?? 0); ?>" data-menu-slot="<?php echo htmlspecialchars((string)$slot, ENT_QUOTES, 'UTF-8'); ?>" data-menu-label="<?php echo htmlspecialchars((string)($mItem['label'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" data-menu-url="<?php echo htmlspecialchars((string)($mItem['url'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" data-menu-order="<?php echo (int)($mItem['sort_order'] ?? 0); ?>">
+                  <td class="mlg-muted" style="cursor:grab;user-select:none;text-align:center" title="Drag to reorder">&#8942;&#8942;</td>
                   <td><span class="mlg-badge plain sky"><?php echo htmlspecialchars((string)$slot, ENT_QUOTES, 'UTF-8'); ?></span></td>
                   <td class="mlg-table-primary"><?php echo htmlspecialchars((string)($mItem['label'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
                   <td><code class="inline"><?php echo htmlspecialchars((string)($mItem['url'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code></td>
-                  <td class="mono"><?php echo (int)($mItem['sort_order'] ?? 0); ?></td>
+                  <td class="mono menu-order-cell"><?php echo (int)($mItem['sort_order'] ?? 0); ?></td>
                   <td style="text-align:right">
-                    <form method="post" action="/admin/menus/delete" style="display:inline">
-                      <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
-                      <input type="hidden" name="id" value="<?php echo (int)($mItem['id'] ?? 0); ?>">
-                      <button class="mlg-btn mlg-btn-danger mlg-btn-sm" type="submit">Remove</button>
-                    </form>
+                    <div class="mlg-row-actions">
+                      <button class="mlg-btn mlg-btn-secondary mlg-btn-sm" type="button" data-menu-edit>Edit</button>
+                      <form method="post" action="/admin/menus/delete" style="display:inline" data-confirm="Remove this menu link?">
+                        <input type="hidden" name="_csrf" value="<?php echo htmlspecialchars((string)$csrf, ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="id" value="<?php echo (int)($mItem['id'] ?? 0); ?>">
+                        <button class="mlg-btn mlg-btn-danger mlg-btn-sm" type="submit">Remove</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               <?php endforeach; ?>
@@ -179,6 +209,7 @@
       </table>
     </div>
   </div>
+  <script src="/admin-assets/menus.js" defer is:inline></script>
 
       </main>
     </div>

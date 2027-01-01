@@ -158,7 +158,7 @@
       <div class="mlg-scopes">
         <?php foreach (($allScopes ?? []) as $scope): ?>
           <label class="mlg-scope-chip">
-            <input type="checkbox" name="scopes[]" value="<?php echo htmlspecialchars((string)$scope, ENT_QUOTES, 'UTF-8'); ?>" checked>
+            <input type="checkbox" name="scopes[]" value="<?php echo htmlspecialchars((string)$scope, ENT_QUOTES, 'UTF-8'); ?>">
             <span><?php echo htmlspecialchars((string)$scope, ENT_QUOTES, 'UTF-8'); ?></span>
           </label>
         <?php endforeach; ?>
