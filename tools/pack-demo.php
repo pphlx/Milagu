@@ -48,6 +48,13 @@ $migrator->migrateFor('streaming', $root . '/modules/streaming/migrations');
 $audit = new \Milagu\Core\Support\AuditLog(sys_get_temp_dir() . '/milagu_demo_audit_' . $tmpId . '.jsonl');
 $auth = new \Milagu\Core\Auth\Auth($db, $audit);
 $auth->createUser('demo@milagu.local', 'milagu-demo', 'Demo Admin', 'admin');
+// Use bcrypt specifically inside the ephemeral browser demo archive so @php-wasm/web-8-4
+// (which may lack Argon2id or hit WASM memory caps) can always verify manual demo logins.
+// Production installs continue to use Auth::hashPassword() (Argon2id).
+$db->execute(
+    'UPDATE users SET password_hash = ? WHERE email = ?',
+    [password_hash('milagu-demo', PASSWORD_BCRYPT), 'demo@milagu.local']
+);
 
 $cache = new \Milagu\Core\Content\StaticCache($tmpCacheDir);
 $cms = new \Milagu\Modules\Cms\CmsRepository($db, $cache);

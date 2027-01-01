@@ -14,14 +14,14 @@ async function ensureServiceWorker() {
   if (!('serviceWorker' in navigator)) {
     throw new Error('This browser does not support Service Workers required by the sandbox.');
   }
-  const reg = await navigator.serviceWorker.register('./sw.js?v=3', { scope: '/' });
+  const reg = await navigator.serviceWorker.register('./sw.js?v=4', { scope: '/' });
   await reg.update().catch(() => {});
   await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {
     await new Promise((resolve) => {
       const done = () => resolve();
       navigator.serviceWorker.addEventListener('controllerchange', done, { once: true });
-      setTimeout(done, 800);
+      setTimeout(done, 2500);
     });
   }
 }
@@ -89,6 +89,9 @@ async function bootSandbox() {
       resetBtn.addEventListener('click', () => window.location.reload());
     }
     if (badgeEl) {
+      badgeEl.textContent = sandbox.autoLoggedIn
+        ? 'Auto-signed in as demo@milagu.local'
+        : 'Demo login: demo@milagu.local / milagu-demo';
       badgeEl.hidden = false;
     }
     if (mainEl) {

@@ -24,7 +24,15 @@ function errorResponse(message, status = 502) {
     + `<p style="margin:0 0 14px;color:#475569;font-size:14px">${esc}</p>`
     + `<p style="margin:0"><a href="/__sandbox__/" style="color:#c2410c;font-weight:600">Return to Home &rarr;</a></p>`
     + `</div></body></html>`,
-    { status, headers: { 'Content-Type': 'text/html; charset=UTF-8', 'Cross-Origin-Resource-Policy': 'same-origin' } }
+    {
+      status,
+      headers: {
+        'Content-Type': 'text/html; charset=UTF-8',
+        'Cross-Origin-Embedder-Policy': 'credentialless',
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      },
+    }
   );
 }
 
@@ -92,6 +100,8 @@ async function forwardToPhp(request, virtualPath) {
         // Ignore forbidden headers.
       }
     }
+    resHeaders.set('Cross-Origin-Embedder-Policy', 'credentialless');
+    resHeaders.set('Cross-Origin-Opener-Policy', 'same-origin');
     resHeaders.set('Cross-Origin-Resource-Policy', 'same-origin');
 
     const status = response.status || 200;

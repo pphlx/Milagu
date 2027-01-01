@@ -91,6 +91,21 @@ $_SERVER['SCRIPT_NAME'] = '/index.php';
 $_SERVER['PHP_SELF'] = '/index.php';
 $_SERVER['HTTPS'] = 'on';
 $_SERVER['SERVER_PORT'] = '443';
+// Ensure cookie jar headers are always visible in $_COOKIE inside php-wasm.
+$cookieStr = (string) ($_SERVER['HTTP_COOKIE'] ?? '');
+if ($cookieStr !== '' && $_COOKIE === []) {
+    foreach (explode(';', $cookieStr) as $pair) {
+        $eq = strpos($pair, '=');
+        if ($eq === false) {
+            continue;
+        }
+        $ck = trim(substr($pair, 0, $eq));
+        $cv = urldecode(trim(substr($pair, $eq + 1)));
+        if ($ck !== '') {
+            $_COOKIE[$ck] = $cv;
+        }
+    }
+}
 $_GET = [];
 if (is_string($q) && $q !== '') {
     parse_str($q, $_GET);
@@ -143,6 +158,7 @@ require __DIR__ . '/index.php';
         status: 200,
         headers: [
           ['Content-Type', guessMime(pathname)],
+          ['Cross-Origin-Embedder-Policy', 'credentialless'],
           ['Cross-Origin-Resource-Policy', 'same-origin'],
           ['Cache-Control', 'no-store'],
         ],
@@ -157,6 +173,9 @@ require __DIR__ . '/index.php';
         headers.cookie = jar;
       }
       const bodyBytes = req.body && req.body.byteLength > 0 ? new Uint8Array(req.body) : undefined;
+      if (bodyBytes && !headers['content-length']) {
+        headers['content-length'] = String(bodyBytes.byteLength);
+      }
       const response = await handler.request({
         method: req.method || 'GET',
         url: `/__router__.php?__milagu_uri=${encodeURIComponent(reqUrl)}`,
@@ -171,25 +190,29 @@ require __DIR__ . '/index.php';
         'cross-origin-embedder-policy', 'content-length', 'content-encoding',
         'transfer-encoding', 'connection', 'keep-alive',
       ]);
-      if (response.headers) {
-        for (const [k, v] of Object.entries(response.headers)) {
-          const lower = k.toLowerCase();
-          const vals = Array.isArray(v) ? v : [v];
-          if (lower === 'set-cookie') {
-            setCookies.push(...vals);
-            continue;
-          }
-          if (skip.has(lower)) {
-            continue;
-          }
-          for (const item of vals) {
-            outHeaders.push([k, String(item)]);
-          }
+      const rawHeaders = response.headers;
+      const headerEntries = rawHeaders instanceof Headers
+        ? Array.from(rawHeaders.entries())
+        : rawHeaders ? Object.entries(rawHeaders) : [];
+      for (const [k, v] of headerEntries) {
+        const lower = String(k).toLowerCase();
+        const vals = Array.isArray(v) ? v : [v];
+        if (lower === 'set-cookie') {
+          setCookies.push(...vals);
+          continue;
+        }
+        if (skip.has(lower)) {
+          continue;
+        }
+        for (const item of vals) {
+          outHeaders.push([k, String(item)]);
         }
       }
       if (setCookies.length > 0) {
         storeSetCookies(setCookies);
       }
+      outHeaders.push(['Cross-Origin-Embedder-Policy', 'credentialless']);
+      outHeaders.push(['Cross-Origin-Opener-Policy', 'same-origin']);
       outHeaders.push(['Cross-Origin-Resource-Policy', 'same-origin']);
       outHeaders.push(['Cache-Control', 'no-store']);
 
@@ -199,7 +222,29 @@ require __DIR__ . '/index.php';
 
       const status = response.httpStatusCode || 200;
       const isEmpty = status === 204 || status === 304 || (status >= 300 && status < 400);
-      const raw = !isEmpty && response.bytes instanceof Uint8Array ? response.bytes : new Uint8Array();
+      let raw = !isEmpty && response.bytes instanceof Uint8Array ? response.bytes : new Uint8Array();
+
+      // Strictly inside the browser sandbox (never in production views): if a visitor signs out
+      // and lands on /admin/login, prefill the ephemeral demo credentials so they can sign back in effortlessly.
+      if (!isEmpty && status === 200 && (req.method || 'GET').toUpperCase() === 'GET' && pathname === '/admin/login') {
+        let html = new TextDecoder().decode(raw);
+        if (html.includes('name="email"') && !html.includes('value="demo@milagu.local"')) {
+          html = html.replace(
+            'name="email" placeholder="you@example.com"',
+            'name="email" value="demo@milagu.local" placeholder="you@example.com"'
+          );
+          html = html.replace(
+            'name="password" placeholder="Enter your password"',
+            'name="password" value="milagu-demo" placeholder="Enter your password"'
+          );
+          html = html.replace(
+            '<form method="post" action="/admin/login">',
+            '<p style="margin:0 0 14px;padding:9px 12px;border-radius:8px;background:rgba(194,65,12,0.08);border:1px solid rgba(194,65,12,0.22);font-size:12px;color:var(--ink)">Sandbox demo credentials prefilled &mdash; click <strong>Sign in</strong>.</p><form method="post" action="/admin/login">'
+          );
+          raw = new TextEncoder().encode(html);
+        }
+      }
+
       const copy = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
       return {
         status,
@@ -214,6 +259,11 @@ require __DIR__ . '/index.php';
   // Auto-sign into the ephemeral in-browser demo admin session (just like WordPress Playground)
   // so clicking "Admin" drops visitors straight into the dashboard without touching production auth.
   onStatus('Preparing demo admin session...');
+  let autoLoggedIn = false;
+  const checkAdminSession = async () => {
+    const check = await handleRequest({ method: 'GET', url: '/admin', headers: {} });
+    return check.status === 200;
+  };
   try {
     const loginPage = await handleRequest({ method: 'GET', url: '/admin/login', headers: {} });
     const loginHtml = new TextDecoder().decode(loginPage.body || new Uint8Array());
@@ -224,17 +274,54 @@ require __DIR__ . '/index.php';
         email: 'demo@milagu.local',
         password: 'milagu-demo',
       }).toString();
+      const formBytes = new TextEncoder().encode(form);
       await handleRequest({
         method: 'POST',
         url: '/admin/login',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new TextEncoder().encode(form).buffer,
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          'content-length': String(formBytes.byteLength),
+        },
+        body: formBytes.buffer,
       });
+      autoLoggedIn = await checkAdminSession();
     }
   } catch (err) {
-    console.warn('[Milagu Sandbox] Demo auto-login skipped:', err);
+    console.warn('[Milagu Sandbox] Form auto-login failed, trying direct sandbox session:', err);
+  }
+
+  // Fallback strictly inside the ephemeral browser WASM instance if synthetic POST did not persist a session.
+  if (!autoLoggedIn) {
+    try {
+      const res = await php.run({
+        code: `<?php
+$pdo = new PDO('sqlite:/www/site/storage/dev.sqlite');
+$stmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+$stmt->execute(['demo@milagu.local']);
+$uid = $stmt->fetchColumn();
+if ($uid === false) {
+    echo json_encode(['ok' => false]);
+    exit;
+}
+$sid = bin2hex(random_bytes(16));
+session_id($sid);
+session_start();
+$_SESSION['_milagu_user_id'] = (int) $uid;
+$_SESSION['_milagu_csrf'] = bin2hex(random_bytes(32));
+session_write_close();
+echo json_encode(['ok' => true, 'name' => session_name(), 'id' => $sid]);
+`,
+      });
+      const parsed = JSON.parse((res.text || '').trim());
+      if (parsed && parsed.ok && parsed.name && parsed.id) {
+        cookies.set(parsed.name, parsed.id);
+        autoLoggedIn = await checkAdminSession();
+      }
+    } catch (err) {
+      console.warn('[Milagu Sandbox] Direct sandbox session fallback failed:', err);
+    }
   }
 
   onStatus('Connecting browser sandbox worker...');
-  return { handleRequest };
+  return { handleRequest, autoLoggedIn };
 }
