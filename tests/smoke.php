@@ -1106,4 +1106,23 @@ assertTrue(is_file($boundRel . '/r-2-patch/themes/my-brand/views/base.php'), 'De
 assertTrue(is_file($boundRel . '/r-2-patch/modules/my-crm/MyCrm.php'), 'DeployReceiver preserves custom module across Core patch deploy');
 assertTrue((string) file_get_contents($boundRel . '/r-2-patch/core/App.php') === '<?php // v1.0.1 security patch', 'Core patch still updates core/App.php');
 
+// 26d. Flagship milagu-org theme passes Contract v1.1 checks, multi-module compatibility & strict CSP
+$flagshipCompat = $themes->checkCompatibility('milagu-org', ['cms', 'commerce', 'lms', 'billing', 'streaming']);
+assertTrue($flagshipCompat['ok'] && $flagshipCompat['warnings'] === [], 'milagu-org theme passes Contract v1.1 compatibility for all 5 categories');
+$flagshipCtx = new \Milagu\Core\Contract\ViewContext(
+    ['name' => 'Milagu', 'tagline' => 'Modular PHP platform', 'version' => '1.0.0'],
+    $themes->resolveTokens('milagu-org'),
+    ['header' => [['label' => 'Docs', 'url' => '/docs']], 'footer' => []],
+    ['title' => 'Milagu', 'html' => '', 'blocks' => []],
+    [],
+    null,
+    '',
+    ['home' => '/', 'blog' => '/blog'],
+    ['css' => ['/theme-assets/milagu-org/theme.css'], 'js' => ['/theme-assets/milagu-org/theme.js']],
+    'milagu-org',
+);
+$flagshipHtml = $themes->render('milagu-org', 'home', $flagshipCtx, '');
+assertTrue(str_contains($flagshipHtml, 'One clean core for every web app you ship.'), 'milagu-org renders flagship platform hero');
+assertTrue(str_contains($flagshipHtml, '/theme-assets/milagu-org/theme.js') && !preg_match('/<script(?![^>]*\bsrc=)/i', $flagshipHtml) && !preg_match('/\bon[a-z]+\s*=/i', $flagshipHtml), 'milagu-org satisfies strict CSP (zero inline JS or event handlers)');
+
 echo "ALL SMOKE TESTS PASSED\n";

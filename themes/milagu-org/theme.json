@@ -1,0 +1,78 @@
+{
+  "slug": "milagu-org",
+  "name": "Milagu Flagship",
+  "version": "1.0.0",
+  "description": "Flagship Contract v1.1 platform theme for milagu.org showcasing CMS, Commerce, LMS, Billing, and Video Streaming on a single Managed PHP core.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "app",
+  "origin": "custom",
+  "supportedModules": ["cms", "commerce", "lms", "billing", "streaming"],
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "layouts": {
+    "base": "base.php",
+    "home": "home.php",
+    "landing": "landing.php",
+    "page": "page.php",
+    "post": "post.php",
+    "archive": "archive.php",
+    "error": "error.php"
+  },
+  "pageLayouts": {
+    "landing": { "label": "Landing Page", "view": "landing.php" },
+    "docs": { "label": "Documentation", "view": "page.php" }
+  },
+  "sectionPresets": {
+    "platform_launch": { "label": "Platform Showcase", "blocks": ["hero", "features"] }
+  },
+  "menus": ["header", "footer"],
+  "tokens": {
+    "accentColor": { "type": "color", "label": "Primary Brand Color", "default": "#0f172a" },
+    "highlightColor": { "type": "color", "label": "Highlight Accent", "default": "#c2410c" },
+    "surfaceColor": { "type": "color", "label": "Page Background", "default": "#ffffff" },
+    "inkColor": { "type": "color", "label": "Primary Text", "default": "#0f172a" }
+  },
+  "blocks": {
+    "hero": {
+      "label": "Hero Banner",
+      "view": "blocks/hero.php",
+      "schema": {
+        "type": "object",
+        "required": ["heading", "subheading"],
+        "properties": {
+          "heading": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "subheading": { "type": "string", "maxLength": 240 },
+          "ctaLabel": { "type": "string", "maxLength": 60 },
+          "ctaUrl": { "type": "string", "maxLength": 255 }
+        }
+      }
+    },
+    "features": {
+      "label": "Feature Grid",
+      "view": "blocks/features.php",
+      "schema": {
+        "type": "object",
+        "required": ["title", "items"],
+        "properties": {
+          "title": { "type": "string" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["title", "body"],
+              "properties": {
+                "title": { "type": "string" },
+                "body": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "assets": {
+    "css": ["assets/theme.css"],
+    "js": ["assets/theme.js"]
+  }
+}
