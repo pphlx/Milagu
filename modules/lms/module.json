@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/module.schema.json",
+  "slug": "lms",
+  "name": "LMS & Courses",
+  "version": "1.0.0",
+  "description": "Courses, sequential lessons, enrollments, progress tracking, certificates, and event-driven paid course unlocks.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "lms",
+  "origin": "official",
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "entrypoint": {
+    "class": "Milagu\\Modules\\Lms\\LmsModule",
+    "file": "LmsModule.php"
+  },
+  "database": {
+    "tablePrefix": "lms_",
+    "migrationsDir": "migrations",
+    "pgSchema": "lms",
+    "envDsnKey": "DB_LMS_DSN"
+  },
+  "permissions": [
+    "lms:read",
+    "lms:write"
+  ],
+  "adminNav": [
+    { "label": "Courses (LMS)", "href": "/admin/lms", "group": "Apps", "order": 120 }
+  ],
+  "publicRoutes": [
+    { "method": "GET", "path": "/courses", "description": "Course catalog" },
+    { "method": "GET", "path": "/courses/{slug}", "description": "Course syllabus and enrollment" },
+    { "method": "POST", "path": "/courses/{slug}/enroll", "description": "Enroll in course" },
+    { "method": "GET", "path": "/courses/{slug}/lesson/{lesson}", "description": "Lesson player with syllabus and prev/next navigation" },
+    { "method": "POST", "path": "/courses/{slug}/lesson/{lesson}/complete", "description": "Mark lesson complete" },
+    { "method": "GET", "path": "/courses/certificate/{code}", "description": "Verify completion certificate" }
+  ],
+  "themeSlots": {
+    "requiredLayouts": ["base", "page", "error"],
+    "optionalLayouts": ["course", "lesson"]
+  },
+  "events": {
+    "emits": [
+      { "name": "lms.course.enrolled", "version": 1, "description": "Fired when a learner is enrolled in a course." },
+      { "name": "lms.course.completed", "version": 1, "description": "Fired when a learner completes 100% of lessons and earns a certificate." }
+    ],
+    "listens": [
+      { "event": "commerce.order.paid", "handler": "Milagu\\Modules\\Lms\\LmsModule::onCommerceOrderPaid", "idempotent": true },
+      { "event": "billing.invoice.paid", "handler": "Milagu\\Modules\\Lms\\LmsModule::onBillingInvoicePaid", "idempotent": true }
+    ]
+  },
+  "agentTools": [
+    { "name": "lms_list_courses", "scope": "lms:read", "method": "GET", "path": "/api/v1/agent/lms/courses", "description": "List courses in the LMS catalog." },
+    { "name": "lms_save_course", "scope": "lms:write", "method": "POST", "path": "/api/v1/agent/lms/courses/save", "description": "Create or update a course." },
+    { "name": "lms_save_lesson", "scope": "lms:write", "method": "POST", "path": "/api/v1/agent/lms/lessons/save", "description": "Create or update a lesson inside a course." },
+    { "name": "lms_list_enrollments", "scope": "lms:read", "method": "GET", "path": "/api/v1/agent/lms/enrollments", "description": "List learner enrollments and completion progress." },
+    { "name": "lms_enroll", "scope": "lms:write", "method": "POST", "path": "/api/v1/agent/lms/enroll", "description": "Enroll a learner email in a course idempotently." }
+  ]
+}

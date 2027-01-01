@@ -41,6 +41,7 @@ $include = [
     'modules/cms/migrations',
     'modules/cms/views',
     'modules/commerce',
+    'modules/lms',
     'public',
     'themes',
     'tools',

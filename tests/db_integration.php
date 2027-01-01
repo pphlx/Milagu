@@ -78,4 +78,15 @@ $orderRes = $comRepo->placeOrder('ci-cart-token-0001', 'Buyer One', 'buyer@milag
 $after = $comRepo->findProductBySlug('ci-widget');
 assertDb($pid > 0 && (int) ($orderRes['order']['total_cents'] ?? 0) === 3998 && (int) ($after['stock_qty'] ?? -1) === 3, "Commerce atomic checkout & stock decrement works on {$db->driver}");
 
+// LMS module isolated migration + enrollment + completion certificate check
+$lmsMigDir = $root . '/modules/lms/migrations';
+$lmsRan = $migrator->migrateFor('lms', $lmsMigDir);
+assertDb(count($lmsRan) === 1 && $migrator->pendingFor('lms', $lmsMigDir) === [], "LMS migration ran cleanly on {$db->driver}");
+$lmsRepo = new \Milagu\Modules\Lms\LmsRepository($db);
+$cid = $lmsRepo->saveCourse(['slug' => 'ci-php-101', 'title' => 'CI PHP 101', 'access_mode' => 'free']);
+$lid = $lmsRepo->saveLesson($cid, ['slug' => 'intro', 'title' => 'Intro', 'body_md' => 'Hello', 'sort_order' => 1]);
+$en = $lmsRepo->enroll($cid, 'student@milagu.org', 'ci');
+$prog = $lmsRepo->completeLesson($en['id'], $cid, $lid, 'student@milagu.org');
+assertDb($prog['progressPct'] === 100 && $prog['certificateCode'] !== null, "LMS completion & certificate generation works on {$db->driver}");
+
 echo "ALL DB INTEGRATION TESTS PASSED ({$db->driver})\n";

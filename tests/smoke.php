@@ -1266,4 +1266,30 @@ assertTrue(!str_contains($themes->render('milagu-org', 'post', $noNewsCtx, ''), 
 $setHtml = \Milagu\Modules\Cms\AdminViews::settings(['id' => $uid1, 'name' => 'Owner', 'email' => 'owner@example.com'], 'csrf-tok', ['site_name' => 'Milagu', 'site_tagline' => ''], $mr->describe(), $audMgr->describe());
 assertTrue(str_contains($setHtml, 'Mail &amp; Delivery') && str_contains($setHtml, 'Newsletter &amp; Audience') && str_contains($setHtml, '/admin/settings/newsletter-export') && !preg_match('/<script(?![^>]*\bsrc=)/i', $setHtml), 'Settings view renders Mail & Audience cards with strict CSP');
 
+// 29. Phase 4b LMS module: Contract v1, isolated DB migration, EventBus auto-enroll & certificates
+assertTrue(\Milagu\Core\Module\ModuleLoader::validateManifestFile($root . '/modules/lms/module.json', '1.0.0') === [], 'modules/lms/module.json passes Contract v1 validation');
+$lmsDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$lmsMig = new Migrator($lmsDb, $tmpDir . '/lms_bk');
+assertTrue($lmsMig->migrateFor('lms', $root . '/modules/lms/migrations') === ['001_lms_init'], 'LMS migration applies cleanly on isolated track');
+$lmsRepo = new \Milagu\Modules\Lms\LmsRepository($lmsDb);
+$courseId = $lmsRepo->saveCourse(['slug' => 'php-mastery', 'title' => 'PHP Mastery', 'access_mode' => 'paid', 'price_cents' => 4900]);
+$l1 = $lmsRepo->saveLesson($courseId, ['slug' => 'basics', 'title' => 'Basics', 'body_md' => 'Step 1', 'sort_order' => 1]);
+$l2 = $lmsRepo->saveLesson($courseId, ['slug' => 'security', 'title' => 'Security', 'body_md' => 'Step 2', 'sort_order' => 2]);
+$lmsBus = new \Milagu\Core\Events\EventBus($lmsDb);
+$lmsMod = new \Milagu\Modules\Lms\LmsModule($lmsRepo, $auth, $themes, $lmsBus, $audit, new \Milagu\Core\Http\RateLimiter($tmpDir . '/lms_rl'), $mr);
+$lmsBus->subscribe('commerce.order.paid', [$lmsMod, 'onCommerceOrderPaid'], 'lms:commerce');
+$lmsBus->emit('commerce.order.paid', [
+    'order_number' => 'ORD-TEST-1',
+    'customer_email' => 'learner@example.com',
+    'items' => [['sku' => 'php-mastery']],
+], 'pay-lms-1');
+$enRow = $lmsRepo->findEnrollment($courseId, 'learner@example.com');
+assertTrue($enRow !== null, 'LMS auto-enrolls learner via commerce.order.paid EventBus (zero SQL join)');
+$p1 = $lmsRepo->completeLesson((int) $enRow['id'], $courseId, $l1, 'learner@example.com');
+assertTrue($p1['progressPct'] === 50 && $p1['certificateCode'] === null, 'LMS tracks partial lesson progress');
+$p2 = $lmsRepo->completeLesson((int) $enRow['id'], $courseId, $l2, 'learner@example.com');
+assertTrue($p2['progressPct'] === 100 && $p2['newlyCompletedCourse'] && $p2['certificateCode'] !== null && $lmsRepo->findCertificate($p2['certificateCode']) !== null, 'LMS issues verifiable certificate at 100% completion');
+$lmsAdminHtml = \Milagu\Modules\Lms\LmsViews::admin($lmsRepo->listCourses(null), $lmsRepo->listEnrollments(10), 'csrf-tok');
+assertTrue(!preg_match('/<script(?![^>]*\bsrc=)/i', $lmsAdminHtml) && !preg_match('/\bon[a-z]+\s*=/i', $lmsAdminHtml), 'LMS admin view passes strict CSP');
+
 echo "ALL SMOKE TESTS PASSED\n";
