@@ -994,4 +994,116 @@ $extraMcp = json_decode($extraAgent->mcpDescriptor(new \Milagu\Core\Http\Request
 $toolNames = array_column($extraMcp['tools'] ?? [], 'name');
 assertTrue(in_array('list_courses', $toolNames, true), 'MCP descriptor dynamically merges tools contributed by modules');
 
+// 26a. Theme Contract v1.1: lms/streaming categories, origin, supportedModules, pageLayouts & sectionPresets
+$v11Dir = $tmpDir . '/themes_v11';
+@mkdir($v11Dir . '/academy/views/blocks', 0750, true);
+file_put_contents($v11Dir . '/academy/views/base.php', '<html><?= $contentHtml ?></html>');
+file_put_contents($v11Dir . '/academy/views/page.php', '<main><?= $blocksHtml ?></main>');
+file_put_contents($v11Dir . '/academy/views/landing.php', '<section class="landing"><?= $blocksHtml ?></section>');
+file_put_contents($v11Dir . '/academy/views/error.php', '<p>err</p>');
+file_put_contents($v11Dir . '/academy/views/blocks/hero.php', '<h1>hero</h1>');
+file_put_contents($v11Dir . '/academy/theme.json', json_encode([
+    'slug' => 'academy',
+    'name' => 'Academy',
+    'version' => '1.0.0',
+    'category' => 'lms',
+    'origin' => 'custom',
+    'supportedModules' => ['cms', 'lms'],
+    'contractVersion' => 1,
+    'requiresMilagu' => '>=1.0.0 <2.0.0',
+    'layouts' => ['base' => 'base.php', 'page' => 'page.php', 'error' => 'error.php'],
+    'pageLayouts' => ['landing' => ['label' => 'Landing', 'view' => 'landing.php']],
+    'sectionPresets' => ['launch' => ['label' => 'Launch', 'blocks' => ['hero']]],
+    'blocks' => ['hero' => ['view' => 'blocks/hero.php', 'schema' => ['type' => 'object']]],
+]));
+$v11Loader = new \Milagu\Core\Contract\ThemeLoader($v11Dir, '1.0.0');
+$compatOk = $v11Loader->checkCompatibility('academy', ['cms', 'lms']);
+$compatWarn = $v11Loader->checkCompatibility('academy', ['cms', 'billing']);
+assertTrue($compatOk['ok'] && $compatOk['warnings'] === [], 'ThemeLoader v1.1 validates lms category, pageLayouts and supportedModules');
+assertTrue($compatWarn['ok'] && count($compatWarn['warnings']) === 1, 'ThemeLoader checkCompatibility warns on undeclared active module');
+$renderedLanding = $v11Loader->render('academy', 'page', new \Milagu\Core\Contract\ViewContext([], [], [], null, [], null, '', [], [], 'academy'), '<p>x</p>', 'landing');
+assertTrue(str_contains($renderedLanding, 'class="landing"'), 'ThemeLoader render() honors per-page pageLayout override');
+
+// 26b. ThemeInstaller supports safe atomic in-place update only when allowUpdate=true
+$zipPathV1 = $tmpDir . '/academy_v1.zip';
+$zipPathV2 = $tmpDir . '/academy_v2.zip';
+$makeThemeZip = static function (string $dest, string $version, string $marker): void {
+    $z = new ZipArchive();
+    $z->open($dest, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $z->addFromString('theme.json', (string) json_encode([
+        'slug' => 'updatable-theme',
+        'name' => 'Updatable',
+        'version' => $version,
+        'category' => 'streaming',
+        'origin' => 'custom',
+        'contractVersion' => 1,
+        'requiresMilagu' => '>=1.0.0',
+        'layouts' => ['base' => 'base.php', 'page' => 'page.php', 'error' => 'error.php'],
+    ]));
+    $z->addFromString('views/base.php', $marker . '<?= $contentHtml ?>');
+    $z->addFromString('views/page.php', 'page');
+    $z->addFromString('views/error.php', 'err');
+    $z->close();
+};
+$makeThemeZip($zipPathV1, '1.0.0', 'V1:');
+$makeThemeZip($zipPathV2, '1.1.0', 'V2:');
+$ti = new \Milagu\Core\Contract\ThemeInstaller($v11Dir, '1.0.0');
+$inst1 = $ti->installFromZip($zipPathV1, false);
+assertTrue($inst1['ok'] && ($inst1['updated'] ?? false) === false, 'ThemeInstaller installs new streaming theme');
+$instBlocked = $ti->installFromZip($zipPathV2, false);
+assertTrue(!$instBlocked['ok'], 'ThemeInstaller refuses overwriting existing slug without allowUpdate');
+$instUpd = $ti->installFromZip($zipPathV2, true);
+assertTrue($instUpd['ok'] && ($instUpd['updated'] ?? false) === true && str_starts_with((string) file_get_contents($v11Dir . '/updatable-theme/views/base.php'), 'V2:'), 'ThemeInstaller atomically updates theme in-place when allowUpdate=true');
+
+// 26c. DeployReceiver preserves site-owned custom themes & modules across Core patch deploys
+$boundRel = $tmpDir . '/bound_releases';
+$boundCache = new \Milagu\Core\Content\StaticCache($tmpDir . '/bound_cache');
+$boundDeploy = new \Milagu\Core\Http\DeployReceiver($boundRel, 'bound-secret', 5, $audit, true, null, null, null, false, $boundCache);
+$sendBound = static function (string $relId, array $files) use ($boundDeploy): \Milagu\Core\Http\Response {
+    $zp = sys_get_temp_dir() . '/bound_' . $relId . '.zip';
+    $z = new ZipArchive();
+    $z->open($zp, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    foreach ($files as $path => $content) {
+        $z->addFromString($path, $content);
+    }
+    $z->close();
+    $bytes = (string) file_get_contents($zp);
+    @unlink($zp);
+    $payload = (string) json_encode(['releaseId' => $relId, 'commit' => 'c-' . $relId, 'sha256' => hash('sha256', $bytes), 'archiveBase64' => base64_encode($bytes)]);
+    $ts = (string) time();
+    $nonce = 'bn-' . $relId . '-' . bin2hex(random_bytes(3));
+    $sig = hash_hmac('sha256', "{$ts}.{$nonce}.{$payload}", 'bound-secret');
+    return $boundDeploy->handle(new \Milagu\Core\Http\Request('POST', '/_milagu/deploy', [], [], $payload, [
+        'x-milagu-signature-256' => 'sha256=' . $sig,
+        'x-milagu-timestamp' => $ts,
+        'x-milagu-nonce' => $nonce,
+    ], '127.0.0.1'));
+};
+$customThemeManifest = (string) json_encode([
+    'slug' => 'my-brand',
+    'name' => 'My Brand',
+    'version' => '1.0.0',
+    'category' => 'app',
+    'origin' => 'custom',
+    'contractVersion' => 1,
+    'requiresMilagu' => '>=1.0.0',
+    'layouts' => ['base' => 'base.php', 'page' => 'page.php', 'error' => 'error.php'],
+]);
+$r1Res = $sendBound('r-1-base', [
+    'core/App.php' => '<?php // v1',
+    'themes/my-brand/theme.json' => $customThemeManifest,
+    'themes/my-brand/views/base.php' => 'CUSTOM-BASE',
+    'themes/my-brand/views/page.php' => 'p',
+    'themes/my-brand/views/error.php' => 'e',
+    'modules/my-crm/module.json' => (string) json_encode(['slug' => 'my-crm', 'origin' => 'custom']),
+    'modules/my-crm/MyCrm.php' => '<?php // custom module',
+]);
+$r2Res = $sendBound('r-2-patch', [
+    'core/App.php' => '<?php // v1.0.1 security patch',
+]);
+assertTrue($r1Res->status === 200 && $r2Res->status === 200, 'DeployReceiver deploys base and core-only patch release');
+assertTrue(is_file($boundRel . '/r-2-patch/themes/my-brand/views/base.php'), 'DeployReceiver preserves custom theme across Core patch deploy');
+assertTrue(is_file($boundRel . '/r-2-patch/modules/my-crm/MyCrm.php'), 'DeployReceiver preserves custom module across Core patch deploy');
+assertTrue((string) file_get_contents($boundRel . '/r-2-patch/core/App.php') === '<?php // v1.0.1 security patch', 'Core patch still updates core/App.php');
+
 echo "ALL SMOKE TESTS PASSED\n";

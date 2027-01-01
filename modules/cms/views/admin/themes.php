@@ -205,6 +205,10 @@
           <input type="file" name="theme_zip" accept=".zip" required>
           <button class="mlg-btn mlg-btn-primary" type="submit">Install</button>
         </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--mlg-ink-soft);cursor:pointer">
+          <input type="checkbox" name="allow_update" value="1">
+          <span>Allow safe in-place update if theme slug already exists (with auto-rollback)</span>
+        </label>
       </form>
     </div>
   </div>

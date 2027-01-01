@@ -177,6 +177,18 @@ final class DeployReceiver
                 }
             }
 
+            // Core Patch vs. Site-Owned Boundary:
+            // Preserve custom themes & custom modules from the previous active release
+            // when they are not shipped in the incoming release archive.
+            $prevReleaseId = $this->activeRelease();
+            if ($prevReleaseId !== null) {
+                $prevDir = $this->releasePath($prevReleaseId);
+                if (is_dir($prevDir)) {
+                    $this->preserveSiteOwned($prevDir, $targetDir, 'themes', 'theme.json');
+                    $this->preserveSiteOwned($prevDir, $targetDir, 'modules', 'module.json');
+                }
+            }
+
             // Pre-flight validate any bundled theme.json files before swapping live pointer.
             $themesDir = $targetDir . '/themes';
             if (is_dir($themesDir)) {
@@ -476,6 +488,73 @@ final class DeployReceiver
             $dir = rtrim($this->releasesDir, '\\/') . '/' . $rel;
             // Mark expired releases so they are hidden from listReleases()/rollback.
             @file_put_contents($dir . '/.expired', gmdate('c'));
+        }
+    }
+
+    private function releasePath(string $releaseId): string
+    {
+        return rtrim($this->releasesDir, '\\/') . '/' . $releaseId;
+    }
+
+    /**
+     * Copies site-owned custom themes/modules (origin === 'custom' or unset) from the previous
+     * active release into an incoming release directory when absent from the incoming archive,
+     * ensuring Core security patches never wipe bespoke site designs or custom apps.
+     */
+    private function preserveSiteOwned(string $prevRoot, string $targetRoot, string $subdir, string $manifestFile): void
+    {
+        $srcBase = rtrim($prevRoot, '\\/') . '/' . $subdir;
+        $dstBase = rtrim($targetRoot, '\\/') . '/' . $subdir;
+        if (!is_dir($srcBase)) {
+            return;
+        }
+        foreach (scandir($srcBase) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                continue;
+            }
+            if (preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $entry) !== 1) {
+                continue;
+            }
+            $srcDir = $srcBase . '/' . $entry;
+            $dstDir = $dstBase . '/' . $entry;
+            if (!is_dir($srcDir) || is_link($srcDir) || is_dir($dstDir)) {
+                continue;
+            }
+            $manifestPath = $srcDir . '/' . $manifestFile;
+            if (!is_file($manifestPath)) {
+                continue;
+            }
+            $manifest = json_decode((string) file_get_contents($manifestPath), true);
+            if (!is_array($manifest)) {
+                continue;
+            }
+            $origin = (string) ($manifest['origin'] ?? 'custom');
+            if ($origin !== 'custom') {
+                continue;
+            }
+            $this->copyDirSafe($srcDir, $dstDir);
+        }
+    }
+
+    private function copyDirSafe(string $src, string $dst): void
+    {
+        if (!is_dir($dst)) {
+            @mkdir($dst, 0755, true);
+        }
+        foreach (scandir($src) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $s = $src . '/' . $entry;
+            $d = $dst . '/' . $entry;
+            if (is_link($s)) {
+                continue;
+            }
+            if (is_dir($s)) {
+                $this->copyDirSafe($s, $d);
+            } elseif (is_file($s)) {
+                @copy($s, $d);
+            }
         }
     }
 

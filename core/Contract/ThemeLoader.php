@@ -54,9 +54,26 @@ final class ThemeLoader
             $errors[] = 'Invalid theme slug format.';
         }
 
-        $allowedCategories = ['cms', 'docs', 'billing', 'commerce', 'media', 'app'];
+        $allowedCategories = ['cms', 'docs', 'billing', 'commerce', 'lms', 'streaming', 'media', 'app'];
         if (!in_array((string) $data['category'], $allowedCategories, true)) {
             $errors[] = 'Invalid theme category: ' . (string) $data['category'];
+        }
+
+        if (isset($data['origin']) && !in_array((string) $data['origin'], ['official', 'custom'], true)) {
+            $errors[] = 'Invalid theme origin: ' . (string) $data['origin'];
+        }
+
+        if (isset($data['supportedModules'])) {
+            if (!is_array($data['supportedModules'])) {
+                $errors[] = 'supportedModules must be an array.';
+            } else {
+                foreach ($data['supportedModules'] as $modSlug) {
+                    if (!is_string($modSlug) || preg_match('/^[a-z][a-z0-9-]{1,31}$/', $modSlug) !== 1) {
+                        $errors[] = 'Invalid module slug in supportedModules.';
+                        break;
+                    }
+                }
+            }
         }
 
         if ($milaguVersion !== null && !self::satisfiesRange($milaguVersion, (string) $data['requiresMilagu'])) {
@@ -98,7 +115,62 @@ final class ThemeLoader
             }
         }
 
+        $pageLayouts = $data['pageLayouts'] ?? [];
+        if (is_array($pageLayouts)) {
+            foreach ($pageLayouts as $plKey => $plDef) {
+                if (!is_array($plDef) || !isset($plDef['label'], $plDef['view']) || !is_string($plDef['view'])) {
+                    $errors[] = "Invalid pageLayout definition: {$plKey}";
+                    continue;
+                }
+                if (!self::isSafeRelativePath($plDef['view']) || !is_file($themeDir . '/views/' . $plDef['view'])) {
+                    $errors[] = "Missing pageLayout view file: views/{$plDef['view']}";
+                }
+            }
+        }
+
+        $sectionPresets = $data['sectionPresets'] ?? [];
+        if (is_array($sectionPresets)) {
+            foreach ($sectionPresets as $spKey => $spDef) {
+                if (!is_array($spDef) || !isset($spDef['label'], $spDef['blocks']) || !is_array($spDef['blocks'])) {
+                    $errors[] = "Invalid sectionPreset definition: {$spKey}";
+                }
+            }
+        }
+
         return $errors;
+    }
+
+    /**
+     * Dry-run compatibility check before switching activeTheme (zero DB migrations).
+     *
+     * @param list<string> $activeModules
+     * @return array{ok: bool, errors: list<string>, warnings: list<string>}
+     */
+    public function checkCompatibility(string $slug, array $activeModules = []): array
+    {
+        if (preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/', $slug) !== 1) {
+            return ['ok' => false, 'errors' => ['Invalid theme slug.'], 'warnings' => []];
+        }
+        $manifestPath = $this->themeDir($slug) . '/theme.json';
+        $errors = self::validateManifestFile($manifestPath, $this->milaguVersion);
+        if ($errors !== []) {
+            return ['ok' => false, 'errors' => $errors, 'warnings' => []];
+        }
+
+        $manifest = json_decode((string) file_get_contents($manifestPath), true);
+        $warnings = [];
+        if (is_array($manifest) && $activeModules !== []) {
+            $supported = $manifest['supportedModules'] ?? null;
+            if (is_array($supported) && $supported !== []) {
+                foreach ($activeModules as $mod) {
+                    if (!in_array($mod, $supported, true)) {
+                        $warnings[] = "Theme '{$slug}' does not declare explicit support for active module '{$mod}'.";
+                    }
+                }
+            }
+        }
+
+        return ['ok' => true, 'errors' => [], 'warnings' => $warnings];
     }
 
     /** @return list<array<string, mixed>> */
@@ -126,6 +198,10 @@ final class ThemeLoader
                 'name' => (string) ($manifest['name'] ?? $entry),
                 'version' => (string) ($manifest['version'] ?? '0.0.0'),
                 'category' => (string) ($manifest['category'] ?? 'cms'),
+                'origin' => (string) ($manifest['origin'] ?? 'custom'),
+                'supportedModules' => is_array($manifest['supportedModules'] ?? null) ? array_values($manifest['supportedModules']) : [],
+                'pageLayouts' => is_array($manifest['pageLayouts'] ?? null) ? $manifest['pageLayouts'] : [],
+                'sectionPresets' => is_array($manifest['sectionPresets'] ?? null) ? $manifest['sectionPresets'] : [],
                 'description' => (string) ($manifest['description'] ?? ''),
                 'valid' => $errors === [],
                 'errors' => $errors,
@@ -222,11 +298,23 @@ final class ThemeLoader
         return $out;
     }
 
-    public function render(string $slug, string $layoutKey, ViewContext $ctx, string $extraBlocksHtml = ''): string
+    public function render(string $slug, string $layoutKey, ViewContext $ctx, string $extraBlocksHtml = '', ?string $pageLayout = null): string
     {
         $manifest = $this->loadManifest($slug);
         $layouts = is_array($manifest['layouts'] ?? null) ? $manifest['layouts'] : [];
-        $innerFile = (string) ($layouts[$layoutKey] ?? $layouts['page']);
+        $pageLayouts = is_array($manifest['pageLayouts'] ?? null) ? $manifest['pageLayouts'] : [];
+
+        $innerFile = null;
+        if ($pageLayout !== null && $pageLayout !== '') {
+            if (isset($pageLayouts[$pageLayout]['view']) && is_string($pageLayouts[$pageLayout]['view'])) {
+                $innerFile = $pageLayouts[$pageLayout]['view'];
+            } elseif (isset($layouts[$pageLayout]) && is_string($layouts[$pageLayout])) {
+                $innerFile = $layouts[$pageLayout];
+            }
+        }
+        if ($innerFile === null) {
+            $innerFile = (string) ($layouts[$layoutKey] ?? $layouts['page']);
+        }
         $baseFile = (string) $layouts['base'];
 
         $viewsDir = $this->themeDir($slug) . '/views/';

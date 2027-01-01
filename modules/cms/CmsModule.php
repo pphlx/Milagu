@@ -53,6 +53,7 @@ final class CmsModule implements ModuleInterface
         private readonly string $migrationsDir = '',
         private readonly string $appUrl = '',
         private readonly array $trustedProxies = [],
+        private readonly array $activeModules = [],
     ) {
         $this->cache = new StaticCache($cacheDir);
     }
@@ -85,6 +86,10 @@ final class CmsModule implements ModuleInterface
             migrationsDir: $context->codeDir . '/modules/cms/migrations',
             appUrl: $context->appUrl,
             trustedProxies: $context->trustedProxies,
+            activeModules: array_values(array_filter(array_map(
+                static fn (string $entry): string => is_file($context->codeDir . '/modules/' . $entry . '/module.json') ? $entry : '',
+                is_dir($context->codeDir . '/modules') ? (scandir($context->codeDir . '/modules') ?: []) : []
+            ), static fn (string $s): bool => $s !== '')),
         );
         $instance->events = $context->events;
         return $instance;
@@ -687,17 +692,20 @@ final class CmsModule implements ModuleInterface
             return $user;
         }
         $slug = (string) ($request->body['slug'] ?? '');
-        try {
-            $this->themes->loadManifest($slug); // Validates Contract v1 before switching.
-        } catch (\Throwable $e) {
-            Flash::set('error', 'Unable to activate theme: invalid or incompatible theme manifest.');
+        $check = $this->themes->checkCompatibility($slug, $this->activeModules);
+        if (!$check['ok']) {
+            Flash::set('error', 'Unable to activate theme: ' . implode(' ', $check['errors']));
             return Response::redirect('/admin/themes');
         }
         $previous = $this->repo->activeTheme();
         $this->repo->setActiveTheme($slug);
         $this->audit->record((string) $user['email'], 'theme.activated', $slug);
         $this->events?->emit('cms.theme.switched', ['from' => $previous, 'to' => $slug, 'actor' => (string) $user['email']]);
-        Flash::set('success', "Switched active theme to '{$slug}'. Cache cleared.");
+        $msg = "Switched active theme to '{$slug}'. Cache cleared (zero DB migrations).";
+        if ($check['warnings'] !== []) {
+            $msg .= ' Note: ' . implode(' ', $check['warnings']);
+        }
+        Flash::set('success', $msg);
         return Response::redirect('/admin/themes');
     }
 
@@ -833,11 +841,14 @@ final class CmsModule implements ModuleInterface
         }
         $file = $_FILES['theme_zip'] ?? null;
         if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
-            $res = $this->themeInstaller->installFromZip($file['tmp_name']);
+            $allowUpdate = ($request->body['allow_update'] ?? '') === '1';
+            $res = $this->themeInstaller->installFromZip($file['tmp_name'], $allowUpdate);
             if ($res['ok']) {
                 $slug = (string) ($res['slug'] ?? '');
-                $this->audit->record((string) $user['email'], 'theme.installed', $slug);
-                Flash::set('success', "Theme '{$slug}' validated and installed.");
+                $action = !empty($res['updated']) ? 'theme.updated' : 'theme.installed';
+                $verb = !empty($res['updated']) ? 'updated in-place' : 'validated and installed';
+                $this->audit->record((string) $user['email'], $action, $slug);
+                Flash::set('success', "Theme '{$slug}' {$verb}.");
             } else {
                 Flash::set('error', 'Theme install rejected: ' . implode(' ', $res['errors']));
             }

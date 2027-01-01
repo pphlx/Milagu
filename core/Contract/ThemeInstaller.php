@@ -22,9 +22,9 @@ final class ThemeInstaller
     }
 
     /**
-     * @return array{ok: bool, slug?: string, errors: list<string>}
+     * @return array{ok: bool, slug?: string, updated?: bool, errors: list<string>}
      */
-    public function installFromZip(string $zipPath): array
+    public function installFromZip(string $zipPath, bool $allowUpdate = false): array
     {
         if (!class_exists(ZipArchive::class)) {
             return ['ok' => false, 'errors' => ['PHP zip extension is required to install theme packs.']];
@@ -101,20 +101,60 @@ final class ThemeInstaller
             }
 
             $dest = rtrim($this->themesDir, '\\/') . '/' . $slug;
+            $updated = false;
             if (is_dir($dest)) {
-                return ['ok' => false, 'errors' => ["Theme '{$slug}' already exists. Bump slug or remove existing theme first."]];
+                if (!$allowUpdate) {
+                    return ['ok' => false, 'errors' => ["Theme '{$slug}' already exists. Enable update-in-place or bump slug."]];
+                }
+                // Safe atomic in-place update: stage backup, replace, restore on failure.
+                $backup = rtrim($this->themesDir, '\\/') . '/.bak_' . $slug . '_' . bin2hex(random_bytes(4));
+                if (!rename($dest, $backup)) {
+                    return ['ok' => false, 'errors' => ["Unable to back up existing theme '{$slug}' for update."]];
+                }
+                try {
+                    $this->copyDir($themeRoot, $dest);
+                    $this->cleanupDir($backup);
+                    $updated = true;
+                } catch (\Throwable $e) {
+                    if (is_dir($dest)) {
+                        $this->cleanupDir($dest);
+                    }
+                    @rename($backup, $dest);
+                    return ['ok' => false, 'errors' => ["Theme update failed and was rolled back: " . $e->getMessage()]];
+                }
+            } else {
+                if (!is_dir($this->themesDir)) {
+                    @mkdir($this->themesDir, 0750, true);
+                }
+                $this->copyDir($themeRoot, $dest);
             }
 
-            if (!is_dir($this->themesDir)) {
-                @mkdir($this->themesDir, 0750, true);
-            }
-
-            $this->copyDir($themeRoot, $dest);
-            return ['ok' => true, 'slug' => $slug, 'errors' => []];
+            return ['ok' => true, 'slug' => $slug, 'updated' => $updated, 'errors' => []];
         } finally {
             $zip->close();
             $this->cleanupStageDir($stageDir);
         }
+    }
+
+    private function cleanupDir(string $dir): void
+    {
+        $real = realpath($dir);
+        $themesReal = realpath($this->themesDir);
+        if ($real === false || $themesReal === false || !str_starts_with($real, $themesReal . DIRECTORY_SEPARATOR)) {
+            return;
+        }
+        foreach (@scandir($real) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $real . DIRECTORY_SEPARATOR . $entry;
+            if (is_link($path) || is_file($path)) {
+                @unlink($path);
+            } elseif (is_dir($path)) {
+                $this->cleanupDir($path);
+            }
+        }
+        @rmdir($real);
     }
 
     private function cleanupStageDir(string $dir): void

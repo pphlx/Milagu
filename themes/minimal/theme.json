@@ -6,6 +6,8 @@
   "author": "PPHLX",
   "license": "MIT",
   "category": "cms",
+  "origin": "official",
+  "supportedModules": ["cms"],
   "contractVersion": 1,
   "requiresMilagu": ">=1.0.0 <2.0.0",
   "layouts": {
