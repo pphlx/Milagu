@@ -913,4 +913,85 @@ assertTrue($parityAgent->updateSettings(new \Milagu\Core\Http\Request('POST', '/
 $getSet = json_decode($parityAgent->getSettings(new \Milagu\Core\Http\Request('GET', '/api/v1/agent/settings', [], [], '', ['authorization' => 'Bearer ' . $setBot['token']], '127.0.0.1'))->body, true);
 assertTrue(($getSet['site_name'] ?? '') === 'Milagu Official' && ($getSet['site_tagline'] ?? '') === 'Fast PHP', 'Agent getSettings returns updated settings');
 
+// 25a. DatabaseRegistry: shared default by default + optional per-module DSN override
+$defaultDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$envReg = \Milagu\Core\Env::fromArray([
+    'DB_BILLING_DSN' => 'sqlite::memory:',
+]);
+$registry = new \Milagu\Core\Db\DatabaseRegistry($defaultDb, $envReg, $tmpDir);
+$registry->registerModule('cms', 'cms_', 'DB_CMS_DSN');
+$registry->registerModule('billing', 'billing_', 'DB_BILLING_DSN');
+assertTrue($registry->for('cms') === $defaultDb, 'DatabaseRegistry shares default PDO when no override exists');
+assertTrue($registry->for('billing') !== $defaultDb, 'DatabaseRegistry isolates module onto dedicated PDO when DB_BILLING_DSN is set');
+assertTrue($registry->tablePrefix('billing') === 'billing_' && $registry->overriddenModules() === ['billing'], 'DatabaseRegistry tracks module prefixes and overrides');
+
+// 25b. Migrator: independent per-module tracks + upgrades legacy pre-Phase-1 milagu_migrations table
+$legacyDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$legacyDb->pdo()->exec('CREATE TABLE milagu_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(191) NOT NULL UNIQUE, applied_at VARCHAR(40) NOT NULL)');
+$legacyDb->execute('INSERT INTO milagu_migrations (name, applied_at) VALUES (?, ?)', ['001_cms_init', gmdate('c')]);
+$legacyMig = new Migrator($legacyDb, $tmpDir . '/leg_bk');
+$modMigDir = $tmpDir . '/mock_lms_mig';
+@mkdir($modMigDir, 0750, true);
+file_put_contents($modMigDir . '/001_lms_init.php', "<?php return static function (\$db): void { \$db->pdo()->exec('CREATE TABLE IF NOT EXISTS lms_courses (id INTEGER PRIMARY KEY AUTOINCREMENT, title VARCHAR(120) NOT NULL)'); };");
+$lmsRan = $legacyMig->migrateFor('lms', $modMigDir);
+assertTrue($lmsRan === ['001_lms_init'], 'Migrator runs module-scoped migration cleanly on upgraded legacy DB');
+assertTrue(!in_array('001_cms_init', $legacyMig->pendingFor('cms', $root . '/modules/cms/migrations'), true), 'Migrator recognizes legacy cms migration without re-running it');
+assertTrue($legacyMig->pendingFor('lms', $modMigDir) === [], 'Migrator reports zero pending migrations after module migrate');
+
+// 25c. EventBus: persists, dispatches, and guarantees idempotency on duplicate event_key
+$busDb = new Database(['driver' => 'sqlite', 'path' => ':memory:']);
+$bus = new \Milagu\Core\Events\EventBus($busDb);
+$handledCount = 0;
+$lastCourse = '';
+$bus->subscribe('billing.invoice.paid', static function (array $env) use (&$handledCount, &$lastCourse): void {
+    $handledCount++;
+    $lastCourse = (string) ($env['payload']['course'] ?? '');
+}, 'lms:enroll');
+$ev1 = $bus->emit('billing.invoice.paid', ['course' => 'php-101'], 'inv-42');
+$ev2 = $bus->emit('billing.invoice.paid', ['course' => 'php-101'], 'inv-42');
+assertTrue($ev1['ok'] && !$ev1['duplicate'] && $ev1['dispatched'] === 1 && $lastCourse === 'php-101', 'EventBus persists and dispatches domain event');
+assertTrue($ev2['ok'] && $ev2['duplicate'] && $handledCount === 1, 'EventBus skips duplicate idempotency key without double-dispatch');
+
+// 25d. ModuleLoader validates cms/module.json, rejects unsafe manifests, enforces prefixes
+$cmsManifestErrs = \Milagu\Core\Module\ModuleLoader::validateManifestFile($root . '/modules/cms/module.json', '1.0.0');
+assertTrue($cmsManifestErrs === [], 'modules/cms/module.json passes Contract v1 validation');
+$badModDir = $tmpDir . '/bad_mod';
+@mkdir($badModDir, 0750, true);
+file_put_contents($badModDir . '/module.json', json_encode([
+    'slug' => 'bad',
+    'name' => 'Bad',
+    'version' => '1.0.0',
+    'category' => 'lms',
+    'contractVersion' => 1,
+    'requiresMilagu' => '>=1.0.0',
+    'entrypoint' => ['class' => 'Evil', 'file' => '../evil.php'],
+    'database' => ['tablePrefix' => 'noprefix', 'migrationsDir' => '../mig'],
+]));
+$badErrs = \Milagu\Core\Module\ModuleLoader::validateManifestFile($badModDir . '/module.json', '1.0.0');
+assertTrue(count($badErrs) >= 2, 'ModuleLoader rejects path traversal and invalid tablePrefix');
+$prefixBlocked = false;
+try {
+    \Milagu\Core\Module\ModuleLoader::assertAllowedPrefix('lms', 'lms_', 'billing_invoices');
+} catch (\RuntimeException) {
+    $prefixBlocked = true;
+}
+assertTrue($prefixBlocked, 'ModuleLoader blocks table access outside module owned prefix');
+
+// 25e. Fallback routing: explicit module route (/courses) beats CMS catch-all (/{slug})
+$fallbackRouter = new \Milagu\Core\Http\Router();
+$fallbackRouter->addFallback('GET', '/{slug}', static fn (\Milagu\Core\Http\Request $r) => \Milagu\Core\Http\Response::text('cms:' . ($r->params['slug'] ?? '')));
+$fallbackRouter->get('/courses', static fn (\Milagu\Core\Http\Request $r) => \Milagu\Core\Http\Response::text('lms:courses'));
+assertTrue($fallbackRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/courses', [], [], '', [], '127.0.0.1'))?->body === 'lms:courses', 'Explicit module route wins over CMS fallback /{slug}');
+assertTrue($fallbackRouter->dispatch(new \Milagu\Core\Http\Request('GET', '/about', [], [], '', [], '127.0.0.1'))?->body === 'cms:about', 'CMS fallback still serves unmatched page slugs');
+
+// 25f. App.php has zero CMS-specific coupling and dynamically merges module MCP tools
+$appSrc = (string) file_get_contents($root . '/core/App.php');
+assertTrue(!str_contains($appSrc, 'Modules\\Cms') && !str_contains($appSrc, 'CmsModule'), 'core/App.php has zero hardcoded CMS coupling');
+$extraAgent = new \Milagu\Core\Api\AgentController('1.0.0', $auth, $repo, $themes, $checker, $deploy, $audit, 'prev-secret', $media, [
+    ['name' => 'list_courses', 'scope' => 'lms:read', 'method' => 'GET', 'path' => '/api/v1/agent/lms/courses'],
+]);
+$extraMcp = json_decode($extraAgent->mcpDescriptor(new \Milagu\Core\Http\Request('GET', '/.well-known/milagu-mcp.json', [], [], '', [], '127.0.0.1'))->body, true);
+$toolNames = array_column($extraMcp['tools'] ?? [], 'name');
+assertTrue(in_array('list_courses', $toolNames, true), 'MCP descriptor dynamically merges tools contributed by modules');
+
 echo "ALL SMOKE TESTS PASSED\n";

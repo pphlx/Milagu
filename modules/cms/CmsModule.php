@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Milagu\Modules\Cms;
 
+use Milagu\Core\Api\AgentController;
 use Milagu\Core\App;
 use Milagu\Core\Auth\Auth;
 use Milagu\Core\Content\Markdown;
@@ -12,6 +13,7 @@ use Milagu\Core\Contract\ThemeInstaller;
 use Milagu\Core\Contract\ThemeLoader;
 use Milagu\Core\Contract\ViewContext;
 use Milagu\Core\Db\Migrator;
+use Milagu\Core\Events\EventBus;
 use Milagu\Core\Export\BundleExporter;
 use Milagu\Core\Export\BundleImporter;
 use Milagu\Core\Http\Csrf;
@@ -22,13 +24,16 @@ use Milagu\Core\Http\Request;
 use Milagu\Core\Http\Response;
 use Milagu\Core\Http\Router;
 use Milagu\Core\Media\MediaManager;
+use Milagu\Core\Module\ModuleContext;
+use Milagu\Core\Module\ModuleInterface;
 use Milagu\Core\Support\AuditLog;
 use Milagu\Core\Support\IntegrityChecker;
 use Milagu\Core\Support\PhpSecurityGate;
 
-final class CmsModule
+final class CmsModule implements ModuleInterface
 {
     private readonly StaticCache $cache;
+    private ?EventBus $events = null;
 
     public function __construct(
         private readonly CmsRepository $repo,
@@ -50,6 +55,148 @@ final class CmsModule
         private readonly array $trustedProxies = [],
     ) {
         $this->cache = new StaticCache($cacheDir);
+    }
+
+    public static function fromContext(ModuleContext $context): self
+    {
+        $db = $context->dbFor('cms');
+        $repo = new CmsRepository($db, $context->cache);
+        $exporter = new BundleExporter($context->milaguVersion, $repo, $context->rootDir . '/site/uploads');
+        $importer = new BundleImporter($repo, $context->rootDir . '/site/uploads', $context->themes, $context->media);
+        $migrator = $db === $context->dbRegistry->default()
+            ? $context->migrator
+            : new Migrator($db, $context->rootDir . '/site/storage/backups');
+
+        $instance = new self(
+            repo: $repo,
+            auth: $context->auth,
+            themes: $context->themes,
+            themeInstaller: $context->themeInstaller,
+            integrity: $context->integrity,
+            deploy: $context->deploy,
+            exporter: $exporter,
+            importer: $importer,
+            media: $context->media,
+            audit: $context->audit,
+            limiter: $context->limiter,
+            previewSecret: $context->previewSecret,
+            cacheDir: $context->rootDir . '/site/storage/cache',
+            migrator: $migrator,
+            migrationsDir: $context->codeDir . '/modules/cms/migrations',
+            appUrl: $context->appUrl,
+            trustedProxies: $context->trustedProxies,
+        );
+        $instance->events = $context->events;
+        return $instance;
+    }
+
+    public function boot(ModuleContext $context): void
+    {
+        $router = $context->router;
+        $codeDir = $context->codeDir;
+        $limiter = $context->limiter;
+        $trustedProxies = $context->trustedProxies;
+
+        // Serve PPHLX-compiled admin console JS bundle safely (/assets/js/bundle.js).
+        $router->get('/assets/js/{file}', function (Request $r) use ($codeDir): Response {
+            $file = (string) ($r->params['file'] ?? '');
+            if (preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1) {
+                return Response::text('Not found', 404);
+            }
+            $path = $codeDir . '/modules/cms/views/admin/assets/js/' . $file;
+            if (!is_file($path)) {
+                return Response::text('Not found', 404);
+            }
+            return new Response((string) file_get_contents($path), 200, [
+                'Content-Type' => 'application/javascript; charset=UTF-8',
+                'Cache-Control' => 'no-cache',
+            ]);
+        });
+
+        // Serve PPHLX-compiled admin console static assets safely.
+        $router->get('/admin-assets/{file}', function (Request $r) use ($codeDir): Response {
+            $file = (string) ($r->params['file'] ?? '');
+            if (preg_match('/^[a-zA-Z0-9._-]+$/', $file) !== 1) {
+                return Response::text('Not found', 404);
+            }
+            $path = $codeDir . '/modules/cms/views/admin/assets/' . $file;
+            if (!is_file($path)) {
+                return Response::text('Not found', 404);
+            }
+            $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+            $mime = match ($ext) {
+                'css' => 'text/css; charset=UTF-8',
+                'js' => 'application/javascript; charset=UTF-8',
+                'svg' => 'image/svg+xml',
+                default => 'application/octet-stream',
+            };
+            return new Response((string) file_get_contents($path), 200, [
+                'Content-Type' => $mime,
+                'Cache-Control' => 'no-cache',
+            ]);
+        });
+
+        $agent = new AgentController(
+            $context->milaguVersion,
+            $context->auth,
+            $this->repo,
+            $context->themes,
+            $context->integrity,
+            $context->deploy,
+            $context->audit,
+            $context->previewSecret,
+            $context->media,
+        );
+
+        $agentGuard = static function (callable $handler) use ($limiter, $trustedProxies): callable {
+            return static function (Request $r) use ($handler, $limiter, $trustedProxies): Response {
+                if (!$limiter->allow('agent:' . $r->clientIp($trustedProxies), 120, 60)) {
+                    return Response::json(['error' => 'Rate limit exceeded.'], 429);
+                }
+                return $handler($r);
+            };
+        };
+
+        // Evaluate $context->agentTools() dynamically so tools from modules booted after cms are included.
+        $router->get('/.well-known/milagu-mcp.json', function (Request $r) use ($context): Response {
+            $descriptorAgent = new AgentController(
+                $context->milaguVersion,
+                $context->auth,
+                $this->repo,
+                $context->themes,
+                $context->integrity,
+                $context->deploy,
+                $context->audit,
+                $context->previewSecret,
+                $context->media,
+                $context->agentTools(),
+            );
+            return $descriptorAgent->mcpDescriptor($r);
+        });
+
+        $router->get('/api/v1/agent/site', $agentGuard(fn (Request $r): Response => $agent->inspectSite($r)));
+        $router->get('/api/v1/agent/content', $agentGuard(fn (Request $r): Response => $agent->listContent($r)));
+        $router->get('/api/v1/agent/content/{slug}', $agentGuard(fn (Request $r): Response => $agent->getContent($r)));
+        $router->post('/api/v1/agent/content/draft', $agentGuard(fn (Request $r): Response => $agent->upsertDraft($r)));
+        $router->post('/api/v1/agent/tokens', $agentGuard(fn (Request $r): Response => $agent->setTokens($r)));
+        $router->post('/api/v1/agent/preview', $agentGuard(fn (Request $r): Response => $agent->previewUrl($r)));
+        $router->post('/api/v1/agent/publish', $agentGuard(fn (Request $r): Response => $agent->publish($r)));
+        $router->post('/api/v1/agent/rollback', $agentGuard(fn (Request $r): Response => $agent->rollback($r)));
+        $router->get('/api/v1/agent/menus', $agentGuard(fn (Request $r): Response => $agent->listMenus($r)));
+        $router->post('/api/v1/agent/menus/add', $agentGuard(fn (Request $r): Response => $agent->addMenuItem($r)));
+        $router->post('/api/v1/agent/menus/update', $agentGuard(fn (Request $r): Response => $agent->updateMenuItem($r)));
+        $router->post('/api/v1/agent/menus/delete', $agentGuard(fn (Request $r): Response => $agent->deleteMenuItem($r)));
+        $router->post('/api/v1/agent/menus/reorder', $agentGuard(fn (Request $r): Response => $agent->reorderMenus($r)));
+        $router->post('/api/v1/agent/content/seo', $agentGuard(fn (Request $r): Response => $agent->updateSeo($r)));
+        $router->post('/api/v1/agent/content/unpublish', $agentGuard(fn (Request $r): Response => $agent->unpublish($r)));
+        $router->post('/api/v1/agent/content/delete', $agentGuard(fn (Request $r): Response => $agent->deleteContent($r)));
+        $router->get('/api/v1/agent/media', $agentGuard(fn (Request $r): Response => $agent->listMedia($r)));
+        $router->post('/api/v1/agent/media/upload', $agentGuard(fn (Request $r): Response => $agent->uploadMedia($r)));
+        $router->post('/api/v1/agent/media/delete', $agentGuard(fn (Request $r): Response => $agent->deleteMedia($r)));
+        $router->get('/api/v1/agent/settings', $agentGuard(fn (Request $r): Response => $agent->getSettings($r)));
+        $router->post('/api/v1/agent/settings', $agentGuard(fn (Request $r): Response => $agent->updateSettings($r)));
+
+        $this->register($router);
     }
 
     public function register(Router $router): void
@@ -104,8 +251,8 @@ final class CmsModule
         $router->post('/admin/export', fn (Request $r): Response => $this->handleExport($r));
         $router->post('/admin/import', fn (Request $r): Response => $this->handleImport($r));
 
-        // Catch-all CMS page slug
-        $router->get('/{slug}', fn (Request $r): Response => $this->renderPublic((string) ($r->params['slug'] ?? ''), 'page'));
+        // Low-priority catch-all CMS page slug so other modules' routes (/shop, /courses, /billing, /watch) always win.
+        $router->addFallback('GET', '/{slug}', fn (Request $r): Response => $this->renderPublic((string) ($r->params['slug'] ?? ''), 'page'));
     }
 
     private function renderPublic(string $slug, string $layout): Response
@@ -546,8 +693,10 @@ final class CmsModule
             Flash::set('error', 'Unable to activate theme: invalid or incompatible theme manifest.');
             return Response::redirect('/admin/themes');
         }
+        $previous = $this->repo->activeTheme();
         $this->repo->setActiveTheme($slug);
         $this->audit->record((string) $user['email'], 'theme.activated', $slug);
+        $this->events?->emit('cms.theme.switched', ['from' => $previous, 'to' => $slug, 'actor' => (string) $user['email']]);
         Flash::set('success', "Switched active theme to '{$slug}'. Cache cleared.");
         return Response::redirect('/admin/themes');
     }
@@ -636,6 +785,7 @@ final class CmsModule
         $slug = (string) ($request->body['slug'] ?? '');
         if ($slug !== '' && $this->repo->publish($slug, null, (string) $user['email'])) {
             $this->audit->record((string) $user['email'], 'content.published', $slug);
+            $this->events?->emit('cms.content.published', ['slug' => $slug, 'actor' => (string) $user['email']]);
             Flash::set('success', "Published '{$slug}'. Static cache refreshed.");
         } else {
             Flash::set('error', 'Unable to publish content item.');

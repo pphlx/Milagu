@@ -197,14 +197,47 @@ final class DeployReceiver
                 }
             }
 
-            // Run pending forward-only DB migrations bundled with the incoming release
+            // Run pending forward-only DB migrations for every module bundled in the incoming release
             // BEFORE flipping active.php, so failures never break the live site.
             $appliedMigrations = [];
-            $migrationsDir = $targetDir . '/modules/cms/migrations';
-            if ($this->db !== null && is_dir($migrationsDir)) {
+            if ($this->db !== null) {
                 try {
-                    $migrator = new Migrator($this->db, $this->backupDir ?? rtrim($this->releasesDir, '\\/') . '/.backups');
-                    $appliedMigrations = $migrator->migrate($migrationsDir);
+                    $backupDir = $this->backupDir ?? rtrim($this->releasesDir, '\\/') . '/.backups';
+                    $migrator = new Migrator($this->db, $backupDir);
+                    $modulesRoot = $targetDir . '/modules';
+                    $discoveredAny = false;
+                    if (is_dir($modulesRoot)) {
+                        $entries = scandir($modulesRoot) ?: [];
+                        sort($entries);
+                        foreach ($entries as $entry) {
+                            if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                                continue;
+                            }
+                            $manifestPath = $modulesRoot . '/' . $entry . '/module.json';
+                            if (!is_file($manifestPath)) {
+                                continue;
+                            }
+                            $manifest = json_decode((string) file_get_contents($manifestPath), true);
+                            if (!is_array($manifest)) {
+                                continue;
+                            }
+                            $slug = (string) ($manifest['slug'] ?? $entry);
+                            $migRel = (string) ($manifest['database']['migrationsDir'] ?? 'migrations');
+                            if (str_contains($migRel, '..') || str_contains($migRel, '\\') || str_starts_with($migRel, '/')) {
+                                continue;
+                            }
+                            $migDir = $modulesRoot . '/' . $entry . '/' . $migRel;
+                            if (is_dir($migDir)) {
+                                $discoveredAny = true;
+                                foreach ($migrator->migrateFor($slug, $migDir) as $mName) {
+                                    $appliedMigrations[] = $slug . ':' . $mName;
+                                }
+                            }
+                        }
+                    }
+                    if (!$discoveredAny && is_dir($modulesRoot . '/cms/migrations')) {
+                        $appliedMigrations = $migrator->migrateFor('cms', $modulesRoot . '/cms/migrations');
+                    }
                 } catch (\Throwable $e) {
                     $this->audit->record('deploy', 'deploy.migration_failed', $releaseId, ['error' => $e->getMessage()]);
                     return Response::json([

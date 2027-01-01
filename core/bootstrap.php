@@ -12,21 +12,32 @@ if (!defined('MILAGU_ROOT')) {
 }
 
 spl_autoload_register(function (string $class): void {
-    $prefixes = [
-        'Milagu\\Core\\' => MILAGU_CODE_ROOT . '/core/',
-        'Milagu\\Modules\\Cms\\' => MILAGU_CODE_ROOT . '/modules/cms/',
-    ];
-
-    foreach ($prefixes as $prefix => $baseDir) {
-        if (!str_starts_with($class, $prefix)) {
-            continue;
-        }
-        $relative = str_replace('\\', '/', substr($class, strlen($prefix)));
-        $file = $baseDir . $relative . '.php';
+    if (str_starts_with($class, 'Milagu\\Core\\')) {
+        $relative = str_replace('\\', '/', substr($class, strlen('Milagu\\Core\\')));
+        $file = MILAGU_CODE_ROOT . '/core/' . $relative . '.php';
         if (is_file($file)) {
             require $file;
         }
         return;
+    }
+
+    // Dynamic PSR-4 mapping for any Module Contract v1 module:
+    // Milagu\Modules\<StudlySlug>\... -> modules/<slug>/...
+    if (str_starts_with($class, 'Milagu\\Modules\\')) {
+        $rest = substr($class, strlen('Milagu\\Modules\\'));
+        $parts = explode('\\', $rest, 2);
+        if (count($parts) === 2) {
+            $studly = $parts[0];
+            $kebab = strtolower((string) preg_replace('/([a-z0-9])([A-Z])/', '$1-$2', $studly));
+            $relative = str_replace('\\', '/', $parts[1]);
+            foreach ([$kebab, strtolower($studly)] as $slug) {
+                $file = MILAGU_CODE_ROOT . '/modules/' . $slug . '/' . $relative . '.php';
+                if (is_file($file)) {
+                    require $file;
+                    return;
+                }
+            }
+        }
     }
 });
 

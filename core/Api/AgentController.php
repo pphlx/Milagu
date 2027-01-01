@@ -22,6 +22,7 @@ use Milagu\Modules\Cms\CmsRepository;
  */
 final class AgentController
 {
+    /** @param list<array<string, mixed>> $extraTools */
     public function __construct(
         private readonly string $milaguVersion,
         private readonly Auth $auth,
@@ -32,11 +33,52 @@ final class AgentController
         private readonly AuditLog $audit,
         private readonly string $previewSecret,
         private readonly ?MediaManager $media = null,
+        private readonly array $extraTools = [],
     ) {
     }
 
     public function mcpDescriptor(Request $request): Response
     {
+        $tools = [
+            ['name' => 'inspect_site', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/site'],
+            ['name' => 'list_content', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/content'],
+            ['name' => 'get_content', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/content/{slug}'],
+            ['name' => 'upsert_draft', 'scope' => 'draft:write', 'method' => 'POST', 'path' => '/api/v1/agent/content/draft'],
+            ['name' => 'set_tokens', 'scope' => 'tokens:write', 'method' => 'POST', 'path' => '/api/v1/agent/tokens'],
+            ['name' => 'preview_url', 'scope' => 'theme:preview', 'method' => 'POST', 'path' => '/api/v1/agent/preview'],
+            ['name' => 'publish', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/publish'],
+            ['name' => 'rollback', 'scope' => 'rollback:run', 'method' => 'POST', 'path' => '/api/v1/agent/rollback'],
+            ['name' => 'list_menus', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/menus'],
+            ['name' => 'add_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/add'],
+            ['name' => 'update_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/update'],
+            ['name' => 'delete_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/delete'],
+            ['name' => 'reorder_menus', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/reorder'],
+            ['name' => 'update_seo', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/content/seo'],
+            ['name' => 'unpublish', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/content/unpublish'],
+            ['name' => 'delete_content', 'scope' => 'content:delete', 'method' => 'POST', 'path' => '/api/v1/agent/content/delete'],
+            ['name' => 'list_media', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/media'],
+            ['name' => 'upload_media', 'scope' => 'media:write', 'method' => 'POST', 'path' => '/api/v1/agent/media/upload'],
+            ['name' => 'delete_media', 'scope' => 'media:write', 'method' => 'POST', 'path' => '/api/v1/agent/media/delete'],
+            ['name' => 'get_settings', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/settings'],
+            ['name' => 'update_settings', 'scope' => 'settings:write', 'method' => 'POST', 'path' => '/api/v1/agent/settings'],
+        ];
+        $seen = [];
+        foreach ($tools as $t) {
+            $seen[(string) $t['name']] = true;
+        }
+        foreach ($this->extraTools as $extra) {
+            $name = (string) ($extra['name'] ?? '');
+            if ($name !== '' && !isset($seen[$name])) {
+                $seen[$name] = true;
+                $tools[] = [
+                    'name' => $name,
+                    'scope' => (string) ($extra['scope'] ?? ''),
+                    'method' => (string) ($extra['method'] ?? 'GET'),
+                    'path' => (string) ($extra['path'] ?? ''),
+                ];
+            }
+        }
+
         return Response::json([
             'name' => 'milagu',
             'version' => $this->milaguVersion,
@@ -46,29 +88,7 @@ final class AgentController
                 'header' => 'Authorization',
                 'tokenPrefix' => 'mlg_',
             ],
-            'tools' => [
-                ['name' => 'inspect_site', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/site'],
-                ['name' => 'list_content', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/content'],
-                ['name' => 'get_content', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/content/{slug}'],
-                ['name' => 'upsert_draft', 'scope' => 'draft:write', 'method' => 'POST', 'path' => '/api/v1/agent/content/draft'],
-                ['name' => 'set_tokens', 'scope' => 'tokens:write', 'method' => 'POST', 'path' => '/api/v1/agent/tokens'],
-                ['name' => 'preview_url', 'scope' => 'theme:preview', 'method' => 'POST', 'path' => '/api/v1/agent/preview'],
-                ['name' => 'publish', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/publish'],
-                ['name' => 'rollback', 'scope' => 'rollback:run', 'method' => 'POST', 'path' => '/api/v1/agent/rollback'],
-                ['name' => 'list_menus', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/menus'],
-                ['name' => 'add_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/add'],
-                ['name' => 'update_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/update'],
-                ['name' => 'delete_menu_item', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/delete'],
-                ['name' => 'reorder_menus', 'scope' => 'menus:write', 'method' => 'POST', 'path' => '/api/v1/agent/menus/reorder'],
-                ['name' => 'update_seo', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/content/seo'],
-                ['name' => 'unpublish', 'scope' => 'publish:approve', 'method' => 'POST', 'path' => '/api/v1/agent/content/unpublish'],
-                ['name' => 'delete_content', 'scope' => 'content:delete', 'method' => 'POST', 'path' => '/api/v1/agent/content/delete'],
-                ['name' => 'list_media', 'scope' => 'content:read', 'method' => 'GET', 'path' => '/api/v1/agent/media'],
-                ['name' => 'upload_media', 'scope' => 'media:write', 'method' => 'POST', 'path' => '/api/v1/agent/media/upload'],
-                ['name' => 'delete_media', 'scope' => 'media:write', 'method' => 'POST', 'path' => '/api/v1/agent/media/delete'],
-                ['name' => 'get_settings', 'scope' => 'schema:read', 'method' => 'GET', 'path' => '/api/v1/agent/settings'],
-                ['name' => 'update_settings', 'scope' => 'settings:write', 'method' => 'POST', 'path' => '/api/v1/agent/settings'],
-            ],
+            'tools' => $tools,
         ]);
     }
 

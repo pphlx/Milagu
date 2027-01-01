@@ -1,0 +1,91 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pphlx/Milagu/main/docs/module.schema.json",
+  "slug": "cms",
+  "name": "CMS & Admin Control Plane",
+  "version": "1.0.0",
+  "description": "Pages, posts, menus, SEO, media library, static HTML cache, theme manager, and core Agent/MCP control plane.",
+  "author": "PPHLX",
+  "license": "MIT",
+  "category": "cms",
+  "origin": "official",
+  "contractVersion": 1,
+  "requiresMilagu": ">=1.0.0 <2.0.0",
+  "entrypoint": {
+    "class": "Milagu\\Modules\\Cms\\CmsModule",
+    "file": "CmsModule.php"
+  },
+  "database": {
+    "tablePrefix": "cms_",
+    "migrationsDir": "migrations",
+    "pgSchema": "cms",
+    "envDsnKey": "DB_CMS_DSN"
+  },
+  "permissions": [
+    "schema:read",
+    "content:read",
+    "draft:write",
+    "menus:write",
+    "tokens:write",
+    "theme:preview",
+    "publish:approve",
+    "content:delete",
+    "media:write",
+    "settings:write",
+    "rollback:run"
+  ],
+  "adminNav": [
+    { "label": "Dashboard", "href": "/admin", "group": "Workspace", "order": 10 },
+    { "label": "Content", "href": "/admin/content", "group": "Workspace", "order": 20 },
+    { "label": "Menus", "href": "/admin/menus", "group": "Workspace", "order": 30 },
+    { "label": "Media", "href": "/admin/media", "group": "Workspace", "order": 40 },
+    { "label": "Themes", "href": "/admin/themes", "group": "Appearance", "order": 50 },
+    { "label": "AI Agents", "href": "/admin/agents", "group": "System", "order": 60 },
+    { "label": "Releases", "href": "/admin/releases", "group": "System", "order": 70 },
+    { "label": "Users", "href": "/admin/users", "group": "System", "order": 80 },
+    { "label": "Settings", "href": "/admin/settings", "group": "System", "order": 90 }
+  ],
+  "publicRoutes": [
+    { "method": "GET", "path": "/", "description": "Home page" },
+    { "method": "GET", "path": "/blog", "description": "Blog archive" },
+    { "method": "GET", "path": "/blog/{slug}", "description": "Blog post" },
+    { "method": "GET", "path": "/search", "description": "Site search" },
+    { "method": "GET", "path": "/sitemap.xml", "description": "XML sitemap" },
+    { "method": "GET", "path": "/robots.txt", "description": "Robots policy" }
+  ],
+  "themeSlots": {
+    "requiredLayouts": ["base", "page", "error"],
+    "optionalLayouts": ["home", "post", "archive", "landing"],
+    "menus": ["header"],
+    "blocks": ["hero", "features"]
+  },
+  "events": {
+    "emits": [
+      { "name": "cms.content.published", "version": 1, "description": "Fired when a page or post revision is published." },
+      { "name": "cms.theme.switched", "version": 1, "description": "Fired when the active theme pointer changes." }
+    ],
+    "listens": []
+  },
+  "agentTools": [
+    { "name": "inspect_site", "scope": "schema:read", "method": "GET", "path": "/api/v1/agent/site", "description": "Inspect Milagu version, active theme, tokens, blocks, menus, and releases." },
+    { "name": "list_content", "scope": "content:read", "method": "GET", "path": "/api/v1/agent/content", "description": "List pages and posts with optional collection/status filters." },
+    { "name": "get_content", "scope": "content:read", "method": "GET", "path": "/api/v1/agent/content/{slug}", "description": "Fetch content item and revision history by slug." },
+    { "name": "upsert_draft", "scope": "draft:write", "method": "POST", "path": "/api/v1/agent/content/draft", "description": "Create or update a schema-validated draft revision." },
+    { "name": "set_tokens", "scope": "tokens:write", "method": "POST", "path": "/api/v1/agent/tokens", "description": "Update safe CSS token overrides for the active theme." },
+    { "name": "preview_url", "scope": "theme:preview", "method": "POST", "path": "/api/v1/agent/preview", "description": "Generate a short-lived signed preview URL for a draft." },
+    { "name": "publish", "scope": "publish:approve", "method": "POST", "path": "/api/v1/agent/publish", "description": "Atomically publish a draft revision and flush static cache." },
+    { "name": "unpublish", "scope": "publish:approve", "method": "POST", "path": "/api/v1/agent/content/unpublish", "description": "Unpublish a live page or post back to draft." },
+    { "name": "update_seo", "scope": "publish:approve", "method": "POST", "path": "/api/v1/agent/content/seo", "description": "Update excerpt and meta_description SEO fields." },
+    { "name": "delete_content", "scope": "content:delete", "method": "POST", "path": "/api/v1/agent/content/delete", "description": "Delete a non-home content item." },
+    { "name": "rollback", "scope": "rollback:run", "method": "POST", "path": "/api/v1/agent/rollback", "description": "Restore a previous content revision or deployed release." },
+    { "name": "list_menus", "scope": "schema:read", "method": "GET", "path": "/api/v1/agent/menus", "description": "List all menu slots and links." },
+    { "name": "add_menu_item", "scope": "menus:write", "method": "POST", "path": "/api/v1/agent/menus/add", "description": "Add a new menu link." },
+    { "name": "update_menu_item", "scope": "menus:write", "method": "POST", "path": "/api/v1/agent/menus/update", "description": "Update an existing menu link." },
+    { "name": "delete_menu_item", "scope": "menus:write", "method": "POST", "path": "/api/v1/agent/menus/delete", "description": "Remove a menu link." },
+    { "name": "reorder_menus", "scope": "menus:write", "method": "POST", "path": "/api/v1/agent/menus/reorder", "description": "Persist menu sort ordering." },
+    { "name": "list_media", "scope": "content:read", "method": "GET", "path": "/api/v1/agent/media", "description": "List uploaded media items." },
+    { "name": "upload_media", "scope": "media:write", "method": "POST", "path": "/api/v1/agent/media/upload", "description": "Upload a validated image/PDF via base64." },
+    { "name": "delete_media", "scope": "media:write", "method": "POST", "path": "/api/v1/agent/media/delete", "description": "Delete an uploaded media file." },
+    { "name": "get_settings", "scope": "schema:read", "method": "GET", "path": "/api/v1/agent/settings", "description": "Read public site settings (site_name, site_tagline)." },
+    { "name": "update_settings", "scope": "settings:write", "method": "POST", "path": "/api/v1/agent/settings", "description": "Update public site settings (site_name, site_tagline)." }
+  ]
+}
