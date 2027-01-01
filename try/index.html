@@ -12,21 +12,34 @@
       <span class="tr-mark" aria-hidden="true"><span class="tr-mark-dot"></span></span>
       <span>Milagu Sandbox</span>
     </a>
-    <div class="tr-badge">Temporary &middot; Resets on Reload</div>
+
+    <nav class="tr-nav" id="tr-nav" hidden>
+      <button type="button" data-go="/">Home</button>
+      <button type="button" data-go="/blog">Blog</button>
+      <button type="button" data-go="/shop">Shop</button>
+      <button type="button" data-go="/courses">Courses</button>
+      <button type="button" data-go="/billing">Billing</button>
+      <button type="button" data-go="/watch">Watch</button>
+      <button type="button" data-go="/admin">Admin</button>
+      <button type="button" class="tr-reset" id="tr-reset">Reset</button>
+    </nav>
+
+    <div class="tr-badge" id="tr-badge">Temporary &middot; Resets on Reload</div>
   </header>
 
-  <main class="tr-main">
+  <main class="tr-main" id="tr-main">
     <section class="tr-card" id="tr-status-card">
       <div class="tr-spinner" id="tr-spinner" aria-hidden="true"></div>
       <h1 id="tr-title">Starting Milagu&hellip;</h1>
-      <p id="tr-status">Preparing in-browser PHP + SQLite sandbox.</p>
+      <p id="tr-status">Preparing in-browser PHP 8.4 + SQLite sandbox.</p>
       <p class="tr-note">
         This site is temporary. Changes are stored only in your browser&rsquo;s memory and are lost when you reload or close this tab.
+        Demo admin login: <code>demo@milagu.local</code> / <code>milagu-demo</code>
       </p>
 
       <div class="tr-fallback" id="tr-fallback" hidden>
         <h2>Run locally in 10 seconds</h2>
-        <p>This static host does not yet bundle the self-hosted <code>php-wasm</code> worker. Download the demo archive or launch locally with Docker or PHP&rsquo;s built-in server:</p>
+        <p>Could not start the in-browser WebAssembly sandbox in this browser. Launch locally with Docker instead:</p>
         <pre><code>git clone https://github.com/pphlx/Milagu.git
 cd Milagu
 docker compose up -d --build

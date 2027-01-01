@@ -1,0 +1,79 @@
+name: Deploy Try Sandbox
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy-try:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip if Cloudflare secrets are not configured
+        id: guard
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping try-milagu deploy."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.guard.outputs.configured == 'true'
+
+      - uses: shivammathur/setup-php@v2
+        if: steps.guard.outputs.configured == 'true'
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_sqlite, mbstring, openssl, zip, fileinfo, sodium
+
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.configured == 'true'
+        with:
+          node-version: '22'
+
+      - name: Build pre-seeded Milagu demo archive
+        if: steps.guard.outputs.configured == 'true'
+        run: php tools/pack-demo.php
+
+      - name: Bundle @php-wasm/web runtime (kept out of Git)
+        if: steps.guard.outputs.configured == 'true'
+        run: |
+          mkdir -p /tmp/try-build build-try/vendor
+          npm --prefix /tmp/try-build install --no-save @php-wasm/web @php-wasm/universal @php-wasm/web-8-4 fflate esbuild
+          cp try/src/php-wasm-entry.js /tmp/try-build/entry.js
+          /tmp/try-build/node_modules/.bin/esbuild \
+            /tmp/try-build/entry.js \
+            --bundle --format=esm --platform=browser --target=es2022 --minify \
+            --loader:.wasm=copy --loader:.data=copy \
+            --outdir=build-try/vendor \
+            --entry-names=php-wasm
+          # Copy WASM & data binaries required at runtime by @php-wasm/web-8-4.
+          find /tmp/try-build/node_modules/@php-wasm/web-8-4 -type f \( -name '*.wasm' -o -name '*.data' -o -name '*.js' \) -exec cp {} build-try/vendor/ \;
+          # Copy static shell, Service Worker, headers, and freshly packed demo archive.
+          cp try/index.html try/try.css try/try.js try/sw.js try/_headers build-try/
+          cp dist/milagu-demo.zip build-try/milagu-demo.zip
+          echo "=== Output sizes ==="
+          ls -lh build-try/ build-try/vendor/
+          # Fail early if any single asset exceeds Cloudflare Workers Static Assets 25 MB limit.
+          OVERSIZE=$(find build-try -type f -size +24M)
+          if [ -n "$OVERSIZE" ]; then
+            echo "ERROR: Assets exceed 24M limit:"
+            echo "$OVERSIZE"
+            exit 1
+          fi
+
+      - name: Deploy static assets to Cloudflare Worker (try-milagu)
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler deploy \
+            --assets=build-try \
+            --name=try-milagu \
+            --compatibility-date=2026-01-01

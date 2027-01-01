@@ -58,6 +58,36 @@ body {
   justify-content: center;
   padding: 28px 20px;
 }
+.tr-main-live {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+.tr-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tr-nav button {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tr-nav button:hover {
+  background: #f1f5f9;
+}
+.tr-nav button.tr-reset {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #9a3412;
+}
 .tr-card {
   width: 100%;
   max-width: 560px;

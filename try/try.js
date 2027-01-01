@@ -1,18 +1,38 @@
-// Ephemeral in-browser Milagu sandbox launcher (php-wasm + SQLite).
-// Uses self-hosted ./vendor/php-wasm.js + ./milagu-demo.zip so global CSP (script-src 'self') stays strict.
+// Ephemeral in-browser Milagu sandbox launcher (php-wasm + SQLite + Service Worker bridge).
 const titleEl = document.getElementById('tr-title');
 const statusEl = document.getElementById('tr-status');
 const spinnerEl = document.getElementById('tr-spinner');
 const fallbackEl = document.getElementById('tr-fallback');
 const frameEl = document.getElementById('tr-frame');
 const cardEl = document.getElementById('tr-status-card');
+const mainEl = document.getElementById('tr-main');
+const navEl = document.getElementById('tr-nav');
+const badgeEl = document.getElementById('tr-badge');
+const resetBtn = document.getElementById('tr-reset');
+
+async function ensureServiceWorker() {
+  if (!('serviceWorker' in navigator)) {
+    throw new Error('This browser does not support Service Workers required by the sandbox.');
+  }
+  const reg = await navigator.serviceWorker.register('./sw.js', { scope: '/' });
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller) {
+    await new Promise((resolve) => {
+      const done = () => resolve();
+      navigator.serviceWorker.addEventListener('controllerchange', done, { once: true });
+      if (reg.active) {
+        setTimeout(done, 400);
+      }
+    });
+  }
+}
 
 async function bootSandbox() {
   try {
-    statusEl.textContent = 'Checking self-hosted php-wasm runtime...';
+    statusEl.textContent = 'Checking WebAssembly runtime...';
     const check = await fetch('./vendor/php-wasm.js', { method: 'HEAD' });
     if (!check.ok) {
-      throw new Error('Self-hosted php-wasm bundle not installed.');
+      throw new Error('Self-hosted php-wasm bundle not built yet.');
     }
 
     statusEl.textContent = 'Loading Milagu demo archive...';
@@ -20,16 +40,54 @@ async function bootSandbox() {
     if (!archiveRes.ok) {
       throw new Error('milagu-demo.zip not found.');
     }
+    const zipBytes = await archiveRes.arrayBuffer();
 
-    statusEl.textContent = 'Preparing in-memory SQLite database...';
     const { startMilaguSandbox } = await import('./vendor/php-wasm.js');
-    const url = await startMilaguSandbox(await archiveRes.arrayBuffer());
-    frameEl.src = url;
+    const sandbox = await startMilaguSandbox(zipBytes, (msg) => {
+      statusEl.textContent = msg;
+    });
+
+    await ensureServiceWorker();
+
+    navigator.serviceWorker.addEventListener('message', async (event) => {
+      const data = event.data;
+      if (!data || data.type !== 'MILAGU_SANDBOX_REQUEST' || !event.ports || !event.ports[0]) {
+        return;
+      }
+      const port = event.ports[0];
+      try {
+        const res = await sandbox.handleRequest(data.request);
+        port.postMessage(res, res.body ? [res.body] : []);
+      } catch (err) {
+        port.postMessage({ error: err instanceof Error ? err.message : 'PHP execution error.' });
+      }
+    });
+
+    if (navEl) {
+      navEl.hidden = false;
+      for (const btn of navEl.querySelectorAll('button[data-go]')) {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-go') || '/';
+          frameEl.src = `/__sandbox__${target}`;
+        });
+      }
+    }
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => window.location.reload());
+    }
+    if (badgeEl) {
+      badgeEl.textContent = 'Admin: demo@milagu.local / milagu-demo';
+    }
+    if (mainEl) {
+      mainEl.classList.add('tr-main-live');
+    }
+
+    frameEl.src = '/__sandbox__/';
     frameEl.hidden = false;
     cardEl.hidden = true;
   } catch (err) {
     if (spinnerEl) spinnerEl.style.display = 'none';
-    if (titleEl) titleEl.textContent = 'Try Milagu locally or deploy the WASM bundle';
+    if (titleEl) titleEl.textContent = 'Try Milagu locally or retry in a modern browser';
     if (statusEl) statusEl.textContent = err instanceof Error ? err.message : 'Browser sandbox unavailable.';
     if (fallbackEl) fallbackEl.hidden = false;
   }
